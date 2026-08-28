@@ -2,7 +2,10 @@ package manifest_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"flag"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +26,17 @@ func TestLockedSource(t *testing.T) {
 		got.LinuxARM64SHA256 != "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598" ||
 		got.TagSigned {
 		t.Fatalf("source lock = %+v, want reviewed ASC 4.10.0 unsigned release lock", got)
+	}
+}
+
+func TestCommandManifestDigestLock(t *testing.T) {
+	contents, err := os.ReadFile("../../manifests/asc-4.10.0.commands.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprintf("%x", sha256.Sum256(contents))
+	if got != manifest.CommandManifestSHA256 {
+		t.Fatalf("command manifest SHA-256 = %s, want %s", got, manifest.CommandManifestSHA256)
 	}
 }
 

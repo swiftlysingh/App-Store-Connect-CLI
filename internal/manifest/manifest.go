@@ -23,6 +23,7 @@ const (
 	UpstreamGoVersion                               = "1.26.6"
 	LinuxAMD64SHA256                                = "c0881f21d0bd7ab53465cd08e92b091a0fd44bd1a2d9cc07a13bd5ee06a5f744"
 	LinuxARM64SHA256                                = "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598"
+	CommandManifestSHA256                           = "14a59d791599d82474448e3d48ca5275e7955b7d8e5bd3292729a6c07577ab7a"
 	ClassificationUnclassified ClassificationStatus = "unclassified"
 )
 
