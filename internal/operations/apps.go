@@ -275,6 +275,12 @@ func validateAppsNextURL(nextURL string) error {
 	return nil
 }
 
+// ValidateAppsNextURL validates an apps collection pagination URL before it is
+// retained for a later request.
+func ValidateAppsNextURL(nextURL string) error {
+	return validateAppsNextURL(nextURL)
+}
+
 func listAppsOptions(input ListAppsInput) []asc.AppsOption {
 	opts := []asc.AppsOption{
 		asc.WithAppsBundleIDs(input.BundleIDs),

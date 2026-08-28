@@ -32,14 +32,15 @@ principal before MCP dispatch. Construction accepts narrow interfaces for:
 
 - resolving a credential lease for a principal, organization, operation, and
   optional app;
-- authorizing the exact operation and typed input;
+- authorizing the exact operation and optional app identifier;
 - recording a sanitized audit outcome;
 - observing bounded request and operation metrics.
 
 A credential lease provides the key ID, issuer ID, and private-key bytes only
-for the duration of one authorized operation. The server clears its in-memory
-copy and closes the lease on every return path. Credential material is never a
-tool argument, result, log field, audit field, or schema value.
+for the duration of one authorized operation. The server clears its byte slice
+and closes the lease on normal and panic paths before audit runs. Credential
+material is never a tool argument, result, log field, audit field, or schema
+value.
 
 The host cannot pass an ASC client, raw command arguments, a URL, or a file path
 through this boundary. The server constructs request-scoped clients and calls
@@ -69,6 +70,8 @@ tool for every CLI command.
   it.
 - Provider failures become structured, sanitized errors with a stable category
   and retry classification.
+- Hosted provider responses are bounded before decoding. The initial app list
+  also rejects more than 200 resources even if a provider ignores its limit.
 - Provider content is marked `external_untrusted` before it can enter model
   context.
 - Service health remains ordinary HTTP at `/livez` and `/readyz`; MCP ping is

@@ -139,6 +139,27 @@ func TestListAppsRejectsNextURLForAnotherEndpoint(t *testing.T) {
 	}
 }
 
+func TestValidateAppsNextURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		nextURL string
+		wantErr bool
+	}{
+		{"absolute ASC URL", "https://api.appstoreconnect.apple.com/v1/apps?cursor=next", false},
+		{"absolute path", "/v1/apps?cursor=next", false},
+		{"other host", "https://attacker.example/v1/apps?cursor=next", true},
+		{"other endpoint", "https://api.appstoreconnect.apple.com/v1/users?cursor=next", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := ValidateAppsNextURL(test.nextURL)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("ValidateAppsNextURL(%q) error = %v, wantErr %v", test.nextURL, err, test.wantErr)
+			}
+		})
+	}
+}
+
 func TestListAppsPropagatesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

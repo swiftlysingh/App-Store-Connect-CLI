@@ -16,6 +16,7 @@ var (
 	ErrConflict              = errors.New("resource conflict")
 	ErrMissingKeyID          = errors.New("key ID is required")
 	ErrRepeatedPaginationURL = errors.New("detected repeated pagination URL")
+	ErrResponseBodyTooLarge  = errors.New("response body exceeds configured limit")
 )
 
 type responseBodyReadError struct {

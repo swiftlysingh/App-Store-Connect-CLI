@@ -632,11 +632,13 @@ func resolveTimeoutWithDefaultAndEnv(defaultTimeout time.Duration, durationEnv, 
 
 // Client is an App Store Connect API client
 type Client struct {
-	httpClient    *http.Client
-	keyID         string
-	issuerID      string
-	privateKey    *ecdsa.PrivateKey
-	notaryBaseURL string // override for testing; empty uses NotaryBaseURL constant
+	httpClient                *http.Client
+	keyID                     string
+	issuerID                  string
+	privateKey                *ecdsa.PrivateKey
+	notaryBaseURL             string // override for testing; empty uses NotaryBaseURL constant
+	maxResponseBodyBytes      int64
+	maxErrorResponseBodyBytes int64
 
 	jwtMu              sync.Mutex
 	cachedJWT          string
@@ -674,6 +676,25 @@ func NewClientFromPEM(keyID, issuerID, privateKeyPEM string) (*Client, error) {
 // content with an explicit HTTP timeout.
 func NewClientFromPEMWithTimeout(keyID, issuerID, privateKeyPEM string, timeout time.Duration) (*Client, error) {
 	return newClientFromPEMWithHTTPClient(keyID, issuerID, privateKeyPEM, newDefaultHTTPClient(timeout))
+}
+
+// NewClientFromPEMWithTimeoutAndResponseBodyLimits creates an in-memory PEM
+// client with explicit bounds for successful and error response bodies.
+// Existing constructors leave provider response body reads unbounded.
+func NewClientFromPEMWithTimeoutAndResponseBodyLimits(keyID, issuerID, privateKeyPEM string, timeout time.Duration, maxResponseBodyBytes, maxErrorResponseBodyBytes int64) (*Client, error) {
+	if maxResponseBodyBytes <= 0 {
+		return nil, fmt.Errorf("maximum response body size must be greater than zero")
+	}
+	if maxErrorResponseBodyBytes <= 0 {
+		return nil, fmt.Errorf("maximum error response body size must be greater than zero")
+	}
+	client, err := newClientFromPEMWithHTTPClient(keyID, issuerID, privateKeyPEM, newDefaultHTTPClient(timeout))
+	if err != nil {
+		return nil, err
+	}
+	client.maxResponseBodyBytes = maxResponseBodyBytes
+	client.maxErrorResponseBodyBytes = maxErrorResponseBodyBytes
+	return client, nil
 }
 
 func newDefaultHTTPClient(timeout time.Duration) *http.Client {

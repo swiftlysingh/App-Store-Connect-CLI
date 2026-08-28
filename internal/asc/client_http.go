@@ -298,7 +298,15 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body io.Reader
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, _ := io.ReadAll(resp.Body)
+		var respBody []byte
+		if c.maxErrorResponseBodyBytes > 0 {
+			respBody, err = readResponseBodyWithinLimit(resp.Body, resp.ContentLength, c.maxErrorResponseBodyBytes)
+			if err != nil {
+				return nil, &responseBodyReadError{err: err}
+			}
+		} else {
+			respBody, _ = io.ReadAll(resp.Body)
+		}
 
 		if isRetryableHTTPStatus(resp.StatusCode) {
 			retryAfter := parseRetryAfterHeader(resp.Header.Get("Retry-After"))
@@ -314,7 +322,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body io.Reader
 		return nil, fmt.Errorf("API request failed with status %d", resp.StatusCode)
 	}
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := readResponseBodyWithinLimit(resp.Body, resp.ContentLength, c.maxResponseBodyBytes)
 	if err != nil {
 		readErr := &responseBodyReadError{err: err}
 		if isTransientTransportError(err) {
@@ -323,6 +331,37 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body io.Reader
 		return nil, readErr
 	}
 	return data, nil
+}
+
+func readResponseBodyWithinLimit(body io.Reader, contentLength, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return io.ReadAll(body)
+	}
+	if contentLength > maxBytes {
+		return nil, fmt.Errorf("%w: maximum is %d bytes", ErrResponseBodyTooLarge, maxBytes)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(body, maxBytes))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) < maxBytes {
+		return data, nil
+	}
+
+	var extra [1]byte
+	for {
+		count, err := body.Read(extra[:])
+		if count > 0 {
+			return nil, fmt.Errorf("%w: maximum is %d bytes", ErrResponseBodyTooLarge, maxBytes)
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return data, nil
+			}
+			return nil, err
+		}
+	}
 }
 
 func isTransientTransportError(err error) bool {
