@@ -19,13 +19,16 @@ import (
 )
 
 const (
-	appsListOperation                  = "apps.list"
-	appsViewOperation                  = "apps.view"
-	buildsBuildBetaDetailViewOperation = "builds.build-beta-detail.view"
-	buildsInfoOperation                = "builds.info"
-	buildsListOperation                = "builds.list"
-	versionsListOperation              = "versions.list"
-	versionsViewOperation              = "versions.view"
+	appsListOperation                       = "apps.list"
+	appsViewOperation                       = "apps.view"
+	buildsBuildBetaDetailViewOperation      = "builds.build-beta-detail.view"
+	buildsInfoOperation                     = "builds.info"
+	buildsListOperation                     = "builds.list"
+	testFlightPreReleaseBuildsListOperation = "testflight.pre-release.builds.list"
+	testFlightPreReleaseListOperation       = "testflight.pre-release.list"
+	testFlightPreReleaseViewOperation       = "testflight.pre-release.view"
+	versionsListOperation                   = "versions.list"
+	versionsViewOperation                   = "versions.view"
 
 	maxRequestTimeout    = 2 * time.Minute
 	maxFilterValues      = 50
@@ -85,6 +88,24 @@ var (
 	}
 	versionsViewDescriptor = operationDescriptor{
 		id:             versionsViewOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	testFlightPreReleaseListDescriptor = operationDescriptor{
+		id:             testFlightPreReleaseListOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	testFlightPreReleaseViewDescriptor = operationDescriptor{
+		id:             testFlightPreReleaseViewOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	testFlightPreReleaseBuildsListDescriptor = operationDescriptor{
+		id:             testFlightPreReleaseBuildsListOperation,
 		credentialKind: CredentialKindASCAPI,
 		operationClass: OperationClassRead,
 		appScoped:      true,
@@ -286,36 +307,45 @@ type buildBetaDetailClientFactory func(keyID, issuerID string, privateKeyPEM []b
 
 type versionsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionsClient, error)
 
+type preReleaseClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.PreReleaseClient, error)
+
 type server struct {
-	version                         string
-	credentials                     CredentialResolver
-	authorizer                      Authorizer
-	audit                           AuditSink
-	requestTimeout                  time.Duration
-	cursors                         cursorCodec
-	clock                           func() time.Time
-	clientFactory                   clientFactory
-	buildsClientFactory             buildsClientFactory
-	buildInfoClientFactory          buildInfoClientFactory
-	buildBetaDetailClientFactory    buildBetaDetailClientFactory
-	versionsClientFactory           versionsClientFactory
-	listSchema                      *jsonschema.Schema
-	viewSchema                      *jsonschema.Schema
-	buildsInfoSchema                *jsonschema.Schema
-	buildsInfoOutputSchema          *jsonschema.Schema
-	buildBetaDetailViewSchema       *jsonschema.Schema
-	buildBetaDetailViewOutputSchema *jsonschema.Schema
-	buildsListSchema                *jsonschema.Schema
-	buildsOutputSchema              *jsonschema.Schema
-	versionsListSchema              *jsonschema.Schema
-	versionsListOutputSchema        *jsonschema.Schema
-	versionsViewSchema              *jsonschema.Schema
-	versionsViewOutputSchema        *jsonschema.Schema
-	searchSchema                    *jsonschema.Schema
-	specSchema                      *jsonschema.Schema
-	capabilitiesSchema              *jsonschema.Schema
-	catalog                         *catalogIndex
-	streamable                      http.Handler
+	version                          string
+	credentials                      CredentialResolver
+	authorizer                       Authorizer
+	audit                            AuditSink
+	requestTimeout                   time.Duration
+	cursors                          cursorCodec
+	clock                            func() time.Time
+	clientFactory                    clientFactory
+	buildsClientFactory              buildsClientFactory
+	buildInfoClientFactory           buildInfoClientFactory
+	buildBetaDetailClientFactory     buildBetaDetailClientFactory
+	versionsClientFactory            versionsClientFactory
+	preReleaseClientFactory          preReleaseClientFactory
+	listSchema                       *jsonschema.Schema
+	viewSchema                       *jsonschema.Schema
+	buildsInfoSchema                 *jsonschema.Schema
+	buildsInfoOutputSchema           *jsonschema.Schema
+	buildBetaDetailViewSchema        *jsonschema.Schema
+	buildBetaDetailViewOutputSchema  *jsonschema.Schema
+	buildsListSchema                 *jsonschema.Schema
+	buildsOutputSchema               *jsonschema.Schema
+	versionsListSchema               *jsonschema.Schema
+	versionsListOutputSchema         *jsonschema.Schema
+	versionsViewSchema               *jsonschema.Schema
+	versionsViewOutputSchema         *jsonschema.Schema
+	preReleaseListSchema             *jsonschema.Schema
+	preReleaseListOutputSchema       *jsonschema.Schema
+	preReleaseViewSchema             *jsonschema.Schema
+	preReleaseViewOutputSchema       *jsonschema.Schema
+	preReleaseBuildsListSchema       *jsonschema.Schema
+	preReleaseBuildsListOutputSchema *jsonschema.Schema
+	searchSchema                     *jsonschema.Schema
+	specSchema                       *jsonschema.Schema
+	capabilitiesSchema               *jsonschema.Schema
+	catalog                          *catalogIndex
+	streamable                       http.Handler
 }
 
 // New returns a stateless Streamable HTTP MCP handler.
@@ -397,38 +427,69 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	preReleaseListSchema, err := newListPreReleaseVersionsSchema()
+	if err != nil {
+		return nil, err
+	}
+	preReleaseListOutputSchema, err := newListPreReleaseVersionsOutputSchema()
+	if err != nil {
+		return nil, err
+	}
+	preReleaseViewSchema, err := newViewPreReleaseVersionSchema()
+	if err != nil {
+		return nil, err
+	}
+	preReleaseViewOutputSchema, err := newViewPreReleaseVersionOutputSchema()
+	if err != nil {
+		return nil, err
+	}
+	preReleaseBuildsListSchema, err := newListPreReleaseVersionBuildsSchema()
+	if err != nil {
+		return nil, err
+	}
+	preReleaseBuildsListOutputSchema, err := newListBuildsOutputSchema()
+	if err != nil {
+		return nil, err
+	}
 	searchSchema, specSchema, capabilitiesSchema, err := newCatalogSchemas()
 	if err != nil {
 		return nil, err
 	}
 	s := &server{
-		version:                         strings.TrimSpace(options.Version),
-		credentials:                     options.Credentials,
-		authorizer:                      options.Authorizer,
-		audit:                           options.Audit,
-		requestTimeout:                  options.RequestTimeout,
-		clock:                           time.Now,
-		clientFactory:                   newAppsClient,
-		buildsClientFactory:             newBuildsClient,
-		buildInfoClientFactory:          newBuildInfoClient,
-		buildBetaDetailClientFactory:    newBuildBetaDetailClient,
-		versionsClientFactory:           newVersionsClient,
-		listSchema:                      listSchema,
-		viewSchema:                      viewSchema,
-		buildsInfoSchema:                buildsInfoSchema,
-		buildsInfoOutputSchema:          buildsInfoOutputSchema,
-		buildBetaDetailViewSchema:       buildBetaDetailViewSchema,
-		buildBetaDetailViewOutputSchema: buildBetaDetailViewOutputSchema,
-		buildsListSchema:                buildsListSchema,
-		buildsOutputSchema:              buildsOutputSchema,
-		versionsListSchema:              versionsListSchema,
-		versionsListOutputSchema:        versionsListOutputSchema,
-		versionsViewSchema:              versionsViewSchema,
-		versionsViewOutputSchema:        versionsViewOutputSchema,
-		searchSchema:                    searchSchema,
-		specSchema:                      specSchema,
-		capabilitiesSchema:              capabilitiesSchema,
-		catalog:                         catalog,
+		version:                          strings.TrimSpace(options.Version),
+		credentials:                      options.Credentials,
+		authorizer:                       options.Authorizer,
+		audit:                            options.Audit,
+		requestTimeout:                   options.RequestTimeout,
+		clock:                            time.Now,
+		clientFactory:                    newAppsClient,
+		buildsClientFactory:              newBuildsClient,
+		buildInfoClientFactory:           newBuildInfoClient,
+		buildBetaDetailClientFactory:     newBuildBetaDetailClient,
+		versionsClientFactory:            newVersionsClient,
+		preReleaseClientFactory:          newPreReleaseClient,
+		listSchema:                       listSchema,
+		viewSchema:                       viewSchema,
+		buildsInfoSchema:                 buildsInfoSchema,
+		buildsInfoOutputSchema:           buildsInfoOutputSchema,
+		buildBetaDetailViewSchema:        buildBetaDetailViewSchema,
+		buildBetaDetailViewOutputSchema:  buildBetaDetailViewOutputSchema,
+		buildsListSchema:                 buildsListSchema,
+		buildsOutputSchema:               buildsOutputSchema,
+		versionsListSchema:               versionsListSchema,
+		versionsListOutputSchema:         versionsListOutputSchema,
+		versionsViewSchema:               versionsViewSchema,
+		versionsViewOutputSchema:         versionsViewOutputSchema,
+		preReleaseListSchema:             preReleaseListSchema,
+		preReleaseListOutputSchema:       preReleaseListOutputSchema,
+		preReleaseViewSchema:             preReleaseViewSchema,
+		preReleaseViewOutputSchema:       preReleaseViewOutputSchema,
+		preReleaseBuildsListSchema:       preReleaseBuildsListSchema,
+		preReleaseBuildsListOutputSchema: preReleaseBuildsListOutputSchema,
+		searchSchema:                     searchSchema,
+		specSchema:                       specSchema,
+		capabilitiesSchema:               capabilitiesSchema,
+		catalog:                          catalog,
 	}
 	s.cursors = cursorCodec{key: bytes.Clone(options.CursorKey), clock: func() time.Time { return s.clock() }}
 	s.streamable = mcp.NewStreamableHTTPHandler(s.newMCPServer, &mcp.StreamableHTTPOptions{
@@ -544,6 +605,42 @@ func (s *server) newMCPServer(*http.Request) *mcp.Server {
 		InputSchema:  s.versionsViewSchema.CloneSchemas(),
 		OutputSchema: s.versionsViewOutputSchema.CloneSchemas(),
 	}, s.viewVersion)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_testflight_prerelease_list",
+		Description: "List one app's TestFlight pre-release versions using an opaque cursor.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.preReleaseListSchema.CloneSchemas(),
+		OutputSchema: s.preReleaseListOutputSchema.CloneSchemas(),
+	}, s.listTestFlightPreReleaseVersions)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_testflight_prerelease_view",
+		Description: "View one app-bound TestFlight pre-release version by its identifier.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.preReleaseViewSchema.CloneSchemas(),
+		OutputSchema: s.preReleaseViewOutputSchema.CloneSchemas(),
+	}, s.viewTestFlightPreReleaseVersion)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_testflight_prerelease_builds_list",
+		Description: "List one app-bound TestFlight pre-release version's builds using an opaque cursor.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.preReleaseBuildsListSchema.CloneSchemas(),
+		OutputSchema: s.preReleaseBuildsListOutputSchema.CloneSchemas(),
+	}, s.listTestFlightPreReleaseVersionBuilds)
 	staticWorld := false
 	staticAnnotations := &mcp.ToolAnnotations{
 		ReadOnlyHint:    true,
@@ -706,6 +803,10 @@ func (s *server) executeBuildBetaDetail(ctx context.Context, operation operation
 
 func (s *server) executeVersions(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.VersionsClient, AppScope) *safeError) *safeError {
 	return executeProvider(s, ctx, operation, appID, s.versionsClientFactory, validate, call)
+}
+
+func (s *server) executePreRelease(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.PreReleaseClient, AppScope) *safeError) *safeError {
+	return executeProvider(s, ctx, operation, appID, s.preReleaseClientFactory, validate, call)
 }
 
 func executeProvider[C any](s *server, ctx context.Context, operation operationDescriptor, appID string, factory func(string, string, []byte, time.Duration) (C, error), validate func(Principal) *safeError, call func(context.Context, C, AppScope) *safeError) *safeError {
@@ -894,6 +995,10 @@ func newBuildBetaDetailClient(keyID, issuerID string, privateKeyPEM []byte, time
 }
 
 func newVersionsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionsClient, error) {
+	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+}
+
+func newPreReleaseClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.PreReleaseClient, error) {
 	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
 }
 

@@ -19,6 +19,9 @@ var namedToolPolicyExpectations = []namedToolPolicyExpectation{
 	{operationID: buildsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
 	{operationID: versionsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
 	{operationID: versionsViewOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
+	{operationID: testFlightPreReleaseBuildsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
+	{operationID: testFlightPreReleaseListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
+	{operationID: testFlightPreReleaseViewOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
 }
 
 // validateNamedToolPolicies is the final fail-closed bridge between the
