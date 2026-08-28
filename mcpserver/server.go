@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	appsListOperation   = "apps.list"
-	appsViewOperation   = "apps.view"
-	buildsInfoOperation = "builds.info"
-	buildsListOperation = "builds.list"
+	appsListOperation                  = "apps.list"
+	appsViewOperation                  = "apps.view"
+	buildsBuildBetaDetailViewOperation = "builds.build-beta-detail.view"
+	buildsInfoOperation                = "builds.info"
+	buildsListOperation                = "builds.list"
 
 	maxRequestTimeout    = 2 * time.Minute
 	maxFilterValues      = 50
@@ -64,6 +65,12 @@ var (
 	}
 	buildsInfoDescriptor = operationDescriptor{
 		id:             buildsInfoOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	buildsBuildBetaDetailViewDescriptor = operationDescriptor{
+		id:             buildsBuildBetaDetailViewOperation,
 		credentialKind: CredentialKindASCAPI,
 		operationClass: OperationClassRead,
 		appScoped:      true,
@@ -261,28 +268,33 @@ type buildsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, time
 
 type buildInfoClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildInfoClient, error)
 
+type buildBetaDetailClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildBetaDetailClient, error)
+
 type server struct {
-	version                string
-	credentials            CredentialResolver
-	authorizer             Authorizer
-	audit                  AuditSink
-	requestTimeout         time.Duration
-	cursors                cursorCodec
-	clock                  func() time.Time
-	clientFactory          clientFactory
-	buildsClientFactory    buildsClientFactory
-	buildInfoClientFactory buildInfoClientFactory
-	listSchema             *jsonschema.Schema
-	viewSchema             *jsonschema.Schema
-	buildsInfoSchema       *jsonschema.Schema
-	buildsInfoOutputSchema *jsonschema.Schema
-	buildsListSchema       *jsonschema.Schema
-	buildsOutputSchema     *jsonschema.Schema
-	searchSchema           *jsonschema.Schema
-	specSchema             *jsonschema.Schema
-	capabilitiesSchema     *jsonschema.Schema
-	catalog                *catalogIndex
-	streamable             http.Handler
+	version                         string
+	credentials                     CredentialResolver
+	authorizer                      Authorizer
+	audit                           AuditSink
+	requestTimeout                  time.Duration
+	cursors                         cursorCodec
+	clock                           func() time.Time
+	clientFactory                   clientFactory
+	buildsClientFactory             buildsClientFactory
+	buildInfoClientFactory          buildInfoClientFactory
+	buildBetaDetailClientFactory    buildBetaDetailClientFactory
+	listSchema                      *jsonschema.Schema
+	viewSchema                      *jsonschema.Schema
+	buildsInfoSchema                *jsonschema.Schema
+	buildsInfoOutputSchema          *jsonschema.Schema
+	buildBetaDetailViewSchema       *jsonschema.Schema
+	buildBetaDetailViewOutputSchema *jsonschema.Schema
+	buildsListSchema                *jsonschema.Schema
+	buildsOutputSchema              *jsonschema.Schema
+	searchSchema                    *jsonschema.Schema
+	specSchema                      *jsonschema.Schema
+	capabilitiesSchema              *jsonschema.Schema
+	catalog                         *catalogIndex
+	streamable                      http.Handler
 }
 
 // New returns a stateless Streamable HTTP MCP handler.
@@ -336,6 +348,14 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	buildBetaDetailViewSchema, err := newBuildBetaDetailViewSchema()
+	if err != nil {
+		return nil, err
+	}
+	buildBetaDetailViewOutputSchema, err := newBuildBetaDetailViewOutputSchema()
+	if err != nil {
+		return nil, err
+	}
 	buildsOutputSchema, err := newListBuildsOutputSchema()
 	if err != nil {
 		return nil, err
@@ -345,25 +365,28 @@ func newServer(options Options) (*server, error) {
 		return nil, err
 	}
 	s := &server{
-		version:                strings.TrimSpace(options.Version),
-		credentials:            options.Credentials,
-		authorizer:             options.Authorizer,
-		audit:                  options.Audit,
-		requestTimeout:         options.RequestTimeout,
-		clock:                  time.Now,
-		clientFactory:          newAppsClient,
-		buildsClientFactory:    newBuildsClient,
-		buildInfoClientFactory: newBuildInfoClient,
-		listSchema:             listSchema,
-		viewSchema:             viewSchema,
-		buildsInfoSchema:       buildsInfoSchema,
-		buildsInfoOutputSchema: buildsInfoOutputSchema,
-		buildsListSchema:       buildsListSchema,
-		buildsOutputSchema:     buildsOutputSchema,
-		searchSchema:           searchSchema,
-		specSchema:             specSchema,
-		capabilitiesSchema:     capabilitiesSchema,
-		catalog:                catalog,
+		version:                         strings.TrimSpace(options.Version),
+		credentials:                     options.Credentials,
+		authorizer:                      options.Authorizer,
+		audit:                           options.Audit,
+		requestTimeout:                  options.RequestTimeout,
+		clock:                           time.Now,
+		clientFactory:                   newAppsClient,
+		buildsClientFactory:             newBuildsClient,
+		buildInfoClientFactory:          newBuildInfoClient,
+		buildBetaDetailClientFactory:    newBuildBetaDetailClient,
+		listSchema:                      listSchema,
+		viewSchema:                      viewSchema,
+		buildsInfoSchema:                buildsInfoSchema,
+		buildsInfoOutputSchema:          buildsInfoOutputSchema,
+		buildBetaDetailViewSchema:       buildBetaDetailViewSchema,
+		buildBetaDetailViewOutputSchema: buildBetaDetailViewOutputSchema,
+		buildsListSchema:                buildsListSchema,
+		buildsOutputSchema:              buildsOutputSchema,
+		searchSchema:                    searchSchema,
+		specSchema:                      specSchema,
+		capabilitiesSchema:              capabilitiesSchema,
+		catalog:                         catalog,
 	}
 	s.cursors = cursorCodec{key: bytes.Clone(options.CursorKey), clock: func() time.Time { return s.clock() }}
 	s.streamable = mcp.NewStreamableHTTPHandler(s.newMCPServer, &mcp.StreamableHTTPOptions{
@@ -431,6 +454,18 @@ func (s *server) newMCPServer(*http.Request) *mcp.Server {
 		InputSchema:  s.buildsInfoSchema.CloneSchemas(),
 		OutputSchema: s.buildsInfoOutputSchema.CloneSchemas(),
 	}, s.buildInfo)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_builds_beta_detail_view",
+		Description: "View one app-bound App Store Connect build beta detail by build identifier.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.buildBetaDetailViewSchema.CloneSchemas(),
+		OutputSchema: s.buildBetaDetailViewOutputSchema.CloneSchemas(),
+	}, s.buildBetaDetailView)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "asc_builds_list",
 		Description: "List one app's App Store Connect builds using bounded filters and an opaque cursor.",
@@ -597,6 +632,10 @@ func (s *server) executeBuilds(ctx context.Context, operation operationDescripto
 
 func (s *server) executeBuildInfo(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.BuildInfoClient, AppScope) *safeError) *safeError {
 	return executeProvider(s, ctx, operation, appID, s.buildInfoClientFactory, validate, call)
+}
+
+func (s *server) executeBuildBetaDetail(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.BuildBetaDetailClient, AppScope) *safeError) *safeError {
+	return executeProvider(s, ctx, operation, appID, s.buildBetaDetailClientFactory, validate, call)
 }
 
 func executeProvider[C any](s *server, ctx context.Context, operation operationDescriptor, appID string, factory func(string, string, []byte, time.Duration) (C, error), validate func(Principal) *safeError, call func(context.Context, C, AppScope) *safeError) *safeError {
@@ -777,6 +816,10 @@ func newBuildsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.
 }
 
 func newBuildInfoClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildInfoClient, error) {
+	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+}
+
+func newBuildBetaDetailClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildBetaDetailClient, error) {
 	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
 }
 

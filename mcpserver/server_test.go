@@ -131,8 +131,8 @@ func TestToolDiscoveryIsStrictAndReadOnly(t *testing.T) {
 		} `json:"result"`
 	}
 	decodeResponse(t, listResponse, &listResult)
-	if len(listResult.Result.Tools) != 7 {
-		t.Fatalf("tool count = %d, want 7", len(listResult.Result.Tools))
+	if len(listResult.Result.Tools) != 8 {
+		t.Fatalf("tool count = %d, want 8", len(listResult.Result.Tools))
 	}
 	tools := make(map[string]struct {
 		Annotations map[string]any
@@ -144,7 +144,7 @@ func TestToolDiscoveryIsStrictAndReadOnly(t *testing.T) {
 			InputSchema map[string]any
 		}{tool.Annotations, tool.InputSchema}
 	}
-	for _, name := range []string{"asc_apps_list", "asc_apps_view", "asc_builds_info", "asc_builds_list"} {
+	for _, name := range []string{"asc_apps_list", "asc_apps_view", "asc_builds_beta_detail_view", "asc_builds_info", "asc_builds_list"} {
 		tool, ok := tools[name]
 		if !ok {
 			t.Fatalf("missing tool %q", name)

@@ -61,6 +61,31 @@
       ]
     },
     {
+      "id": "builds.build-beta-detail.view",
+      "classification_status": "reviewed",
+      "category": "render_api",
+      "credential_type": "asc_api",
+      "required_permission": "asc:mcp:read",
+      "risk_labels": [
+        "R0",
+        "app_scoped",
+        "read_only"
+      ],
+      "executor": "render_api",
+      "file_artifact_behavior": "none",
+      "dry_run_supported": false,
+      "confirmation_required": false,
+      "idempotency_behavior": "safe_repeat",
+      "timeout_limit": "2m",
+      "output_limit": "1_item_and_8MiB_provider_response",
+      "redaction_policy": "safe_structured_projection_without_provider_links",
+      "unavailable_reason": null,
+      "evidence": [
+        "source: internal/cli/builds/builds_related.go BuildsBuildBetaDetailViewCommand",
+        "typed MCP: internal/operations/builds.go GetBuildBetaDetail and mcpserver/builds_beta_detail.go asc_builds_beta_detail_view"
+      ]
+    },
+    {
       "id": "builds.info",
       "classification_status": "reviewed",
       "category": "render_api",

@@ -59,6 +59,13 @@ type BuildInfoClient interface {
 	GetBuildApp(context.Context, string) (*asc.AppResponse, error)
 }
 
+// BuildBetaDetailClient is the request-scoped ASC client surface used by the
+// app-bound build beta detail lookup.
+type BuildBetaDetailClient interface {
+	GetBuildApp(context.Context, string) (*asc.AppResponse, error)
+	GetBuildBuildBetaDetail(context.Context, string) (*asc.BuildBetaDetailResponse, error)
+}
+
 // ListBuildsInput is the typed input for builds.list.
 type ListBuildsInput struct {
 	AppID            string
@@ -74,6 +81,14 @@ type ListBuildsInput struct {
 // other selector modes remain unexposed until they have their own bounded
 // hosted designs.
 type BuildInfoInput struct {
+	AppID   string
+	BuildID string
+}
+
+// BuildBetaDetailInput is the deliberately narrow input for
+// builds.build-beta-detail.view. The hosted operation accepts only an exact
+// build ID under an exact app ID.
+type BuildBetaDetailInput struct {
 	AppID   string
 	BuildID string
 }
@@ -126,6 +141,42 @@ func GetBuildInfo(ctx context.Context, client BuildInfoClient, input BuildInfoIn
 		return nil, fmt.Errorf("build lookup returned an unexpected build")
 	}
 	return build, nil
+}
+
+// GetBuildBetaDetail reads one build beta detail only after ASC confirms that
+// the selected build belongs to the exact app selected by the caller.
+func GetBuildBetaDetail(ctx context.Context, client BuildBetaDetailClient, input BuildBetaDetailInput) (*asc.BuildBetaDetailResponse, error) {
+	if client == nil || isNilBuildClient(client) {
+		return nil, fmt.Errorf("build beta detail client is required")
+	}
+	input, err := validateBuildBetaDetailInput(input)
+	if err != nil {
+		return nil, err
+	}
+
+	app, err := client.GetBuildApp(ctx, input.BuildID)
+	if err != nil {
+		return nil, err
+	}
+	if app == nil || app.Data.Type != asc.ResourceTypeApps {
+		return nil, fmt.Errorf("build app lookup returned an invalid app")
+	}
+	resolvedAppID, err := asc.ValidateStableIdentifier(app.Data.ID)
+	if err != nil || resolvedAppID != input.AppID {
+		return nil, fmt.Errorf("build does not belong to the selected app")
+	}
+
+	detail, err := client.GetBuildBuildBetaDetail(ctx, input.BuildID)
+	if err != nil {
+		return nil, err
+	}
+	if detail == nil || detail.Data.Type != asc.ResourceTypeBuildBetaDetails {
+		return nil, fmt.Errorf("build beta detail lookup returned an invalid detail")
+	}
+	if _, err := asc.ValidateStableIdentifier(detail.Data.ID); err != nil {
+		return nil, fmt.Errorf("build beta detail lookup returned an invalid detail")
+	}
+	return detail, nil
 }
 
 func isNilBuildClient(client any) bool {
@@ -185,6 +236,19 @@ func validateListBuildsInput(input ListBuildsInput) (ListBuildsInput, error) {
 }
 
 func validateBuildInfoInput(input BuildInfoInput) (BuildInfoInput, error) {
+	var err error
+	input.AppID, err = normalizeBuildAppID(input.AppID)
+	if err != nil {
+		return input, err
+	}
+	input.BuildID, err = normalizeBuildID(input.BuildID)
+	if err != nil {
+		return input, err
+	}
+	return input, nil
+}
+
+func validateBuildBetaDetailInput(input BuildBetaDetailInput) (BuildBetaDetailInput, error) {
 	var err error
 	input.AppID, err = normalizeBuildAppID(input.AppID)
 	if err != nil {

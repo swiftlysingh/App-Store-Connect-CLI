@@ -3,12 +3,12 @@
 package hostpolicylock
 
 const (
-	PolicySHA256          = "6b90651b5bdcf0f43e073c29b6531b5f6eaf78cce325f1c5d28ae12ba09180bd"
-	ReviewedOverlaySHA256 = "699623908029c5187b03eeeeccd5a761c9c1e04601ee3751849822b8299ef84d"
+	PolicySHA256          = "8483b085ff03c6d1b188bfedf6caa16927fd2acaf2e3d15099a25bcfb0385cad"
+	ReviewedOverlaySHA256 = "3bc4708e69fb55060028ade14b241dc2f3801f533b9494413888e107d4a9e291"
 	Commands              = 1844
 	Flags                 = 8963
-	ReviewedCommands      = 55
-	PendingCommands       = 1789
+	ReviewedCommands      = 56
+	PendingCommands       = 1788
 	ReviewedFlags         = 2751
 	PendingFlags          = 6212
 )
