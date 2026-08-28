@@ -1,0 +1,278 @@
+package manifest_test
+
+import (
+	"context"
+	"flag"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/peterbourgon/ff/v3/ffcli"
+
+	asccommand "github.com/rudrankriyam/App-Store-Connect-CLI/cmd"
+	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/cli/shared"
+	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/manifest"
+)
+
+func TestLockedSource(t *testing.T) {
+	got := manifest.LockedSource()
+	if got.Release != "4.10.0" ||
+		got.UpstreamCommit != "bdf3f001eb5dfc419f64d70c496c086e2a4d3fcf" ||
+		got.UpstreamGo != "1.26.6" ||
+		got.LinuxAMD64SHA256 != "c0881f21d0bd7ab53465cd08e92b091a0fd44bd1a2d9cc07a13bd5ee06a5f744" ||
+		got.LinuxARM64SHA256 != "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598" ||
+		got.TagSigned {
+		t.Fatalf("source lock = %+v, want reviewed ASC 4.10.0 unsigned release lock", got)
+	}
+}
+
+func TestBuildRealRootPinsFullInventoryShape(t *testing.T) {
+	inventory := manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource())
+	if got, want := len(inventory.Commands), 1844; got != want {
+		t.Fatalf("command count = %d, want %d", got, want)
+	}
+
+	tests := []struct {
+		id        string
+		lifecycle manifest.Lifecycle
+		visible   bool
+	}{
+		{id: "root", lifecycle: manifest.LifecycleStable, visible: true},
+		{id: "apps.list", lifecycle: manifest.LifecycleStable, visible: true},
+		{id: "ads.v5", lifecycle: manifest.LifecycleDeprecated, visible: false},
+		{id: "migrate.metadata", lifecycle: manifest.LifecycleCompatibilityAlias, visible: false},
+		{id: "age-rating.audit", lifecycle: manifest.LifecycleExperimental, visible: true},
+	}
+	for _, test := range tests {
+		t.Run(test.id, func(t *testing.T) {
+			command := commandByID(t, inventory, test.id)
+			if command.Lifecycle != test.lifecycle || command.Visible != test.visible {
+				t.Fatalf("command = %+v, want lifecycle %q and visible %t", command, test.lifecycle, test.visible)
+			}
+		})
+	}
+}
+
+func TestBuildWalksAndSortsEveryCommandDeterministically(t *testing.T) {
+	root := fixtureRoot(t)
+
+	first, err := manifest.Marshal(manifest.Build(root, manifest.LockedSource()))
+	if err != nil {
+		t.Fatalf("marshal first inventory: %v", err)
+	}
+	second, err := manifest.Marshal(manifest.Build(root, manifest.LockedSource()))
+	if err != nil {
+		t.Fatalf("marshal second inventory: %v", err)
+	}
+	if string(first) != string(second) {
+		t.Fatalf("inventory is not deterministic\nfirst:\n%s\nsecond:\n%s", first, second)
+	}
+	if !strings.HasSuffix(string(first), "\n") {
+		t.Fatalf("inventory is missing trailing newline")
+	}
+
+	inventory := manifest.Build(root, manifest.LockedSource())
+	gotIDs := make([]string, 0, len(inventory.Commands))
+	for _, command := range inventory.Commands {
+		gotIDs = append(gotIDs, command.ID)
+	}
+	wantIDs := []string{
+		"root",
+		"alpha",
+		"alpha.beta",
+		"alpha.compat",
+		"alpha.old",
+		"alpha.removed",
+		"flags",
+		"zeta",
+	}
+	if strings.Join(gotIDs, ",") != strings.Join(wantIDs, ",") {
+		t.Fatalf("command IDs = %v, want %v", gotIDs, wantIDs)
+	}
+
+	rootRecord := commandByID(t, inventory, "root")
+	if rootRecord.CLIPath != "asc" || !rootRecord.Executable || !rootRecord.ExecutableParent {
+		t.Fatalf("root record = %+v, want executable root command", rootRecord)
+	}
+	if rootRecord.Path == nil || len(rootRecord.Path) != 0 {
+		t.Fatalf("root path = %#v, want empty array", rootRecord.Path)
+	}
+	parent := commandByID(t, inventory, "alpha")
+	if parent.CLIPath != "asc alpha" || !parent.Executable || !parent.ExecutableParent {
+		t.Fatalf("parent record = %+v, want directly executable parent", parent)
+	}
+}
+
+func TestBuildClassifiesOnlyExplicitLifecycleAndReplacementGuidance(t *testing.T) {
+	inventory := manifest.Build(fixtureRoot(t), manifest.LockedSource())
+
+	tests := []struct {
+		id          string
+		lifecycle   manifest.Lifecycle
+		visible     bool
+		replacement string
+	}{
+		{id: "alpha", lifecycle: manifest.LifecycleStable, visible: true},
+		{id: "alpha.beta", lifecycle: manifest.LifecycleExperimental, visible: true},
+		{id: "alpha.compat", lifecycle: manifest.LifecycleCompatibilityAlias, visible: false, replacement: "asc alpha beta"},
+		{id: "alpha.old", lifecycle: manifest.LifecycleDeprecated, visible: false, replacement: "asc alpha beta"},
+		{id: "alpha.removed", lifecycle: manifest.LifecycleRemoved, visible: false},
+	}
+	for _, test := range tests {
+		t.Run(test.id, func(t *testing.T) {
+			command := commandByID(t, inventory, test.id)
+			if command.Lifecycle != test.lifecycle {
+				t.Fatalf("lifecycle = %q, want %q", command.Lifecycle, test.lifecycle)
+			}
+			if command.Visible != test.visible {
+				t.Fatalf("visible = %t, want %t", command.Visible, test.visible)
+			}
+			if test.replacement == "" {
+				if command.Replacement != nil {
+					t.Fatalf("replacement = %q, want nil", *command.Replacement)
+				}
+				return
+			}
+			if command.Replacement == nil || *command.Replacement != test.replacement {
+				t.Fatalf("replacement = %v, want %q", command.Replacement, test.replacement)
+			}
+		})
+	}
+}
+
+func TestBuildRecordsFlagEvidenceAndLeavesUnknownMetadataNull(t *testing.T) {
+	inventory := manifest.Build(fixtureRoot(t), manifest.LockedSource())
+	command := commandByID(t, inventory, "flags")
+
+	gotNames := make([]string, 0, len(command.Flags))
+	for _, commandFlag := range command.Flags {
+		gotNames = append(gotNames, commandFlag.Name)
+	}
+	wantNames := []string{"count", "enabled", "hidden-old", "name", "opaque", "tags", "timeout"}
+	if strings.Join(gotNames, ",") != strings.Join(wantNames, ",") {
+		t.Fatalf("flag names = %v, want %v", gotNames, wantNames)
+	}
+
+	tests := []struct {
+		name       string
+		semantic   string
+		takesValue bool
+		visible    bool
+		deprecated bool
+	}{
+		{name: "enabled", semantic: "bool", takesValue: false, visible: true},
+		{name: "name", semantic: "string", takesValue: true, visible: true},
+		{name: "count", semantic: "int", takesValue: true, visible: true},
+		{name: "timeout", semantic: "duration", takesValue: true, visible: true},
+		{name: "tags", semantic: "string_slice", takesValue: true, visible: true},
+		{name: "opaque", semantic: "", takesValue: true, visible: true},
+		{name: "hidden-old", semantic: "", takesValue: true, visible: false, deprecated: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			commandFlag := flagByName(t, command, test.name)
+			if test.semantic == "" {
+				if commandFlag.SemanticType != nil {
+					t.Fatalf("semantic type = %q, want nil", *commandFlag.SemanticType)
+				}
+			} else if commandFlag.SemanticType == nil || *commandFlag.SemanticType != test.semantic {
+				t.Fatalf("semantic type = %v, want %q", commandFlag.SemanticType, test.semantic)
+			}
+			if commandFlag.TakesValue != test.takesValue {
+				t.Fatalf("takes value = %t, want %t", commandFlag.TakesValue, test.takesValue)
+			}
+			if commandFlag.Visible != test.visible {
+				t.Fatalf("visible = %t, want %t", commandFlag.Visible, test.visible)
+			}
+			if commandFlag.Deprecated != test.deprecated {
+				t.Fatalf("deprecated = %t, want %t", commandFlag.Deprecated, test.deprecated)
+			}
+			if commandFlag.Required != nil || commandFlag.Enum != nil || commandFlag.Repeatable != nil || commandFlag.Sensitive != nil {
+				t.Fatalf("unproven metadata = %+v, want null fields", commandFlag)
+			}
+		})
+	}
+	if command.Policy.Status != manifest.ClassificationUnclassified || command.Policy.CredentialType != nil || command.Policy.Executor != nil || command.Policy.RiskLabels != nil {
+		t.Fatalf("policy = %+v, want unclassified null policy", command.Policy)
+	}
+}
+
+func fixtureRoot(t *testing.T) *ffcli.Command {
+	t.Helper()
+	flags := flag.NewFlagSet("flags", flag.ContinueOnError)
+	flags.Bool("enabled", false, "Enable output")
+	flags.String("name", "default", "Display name")
+	flags.Int("count", 3, "Count")
+	flags.Duration("timeout", 5*time.Second, "Timeout")
+	var tags stringSliceValue
+	flags.Var(&tags, "tags", "Repeatable tags")
+	var opaque opaqueValue
+	flags.Var(&opaque, "opaque", "Custom value")
+	shared.BindDeprecatedStringFlagAlias(flags, "hidden-old", "name")
+
+	return &ffcli.Command{
+		Name:       "asc",
+		ShortUsage: "asc <subcommand>",
+		FlagSet:    flag.NewFlagSet("asc", flag.ContinueOnError),
+		Exec:       noOp,
+		Subcommands: []*ffcli.Command{
+			{Name: "zeta", ShortHelp: "Stable leaf", Exec: noOp},
+			{
+				Name:      "alpha",
+				ShortHelp: "Stable executable parent",
+				Exec:      noOp,
+				Subcommands: []*ffcli.Command{
+					{Name: "removed", ShortHelp: "REMOVED: use asc alpha beta", Exec: noOp},
+					{Name: "old", ShortHelp: "DEPRECATED: use `asc alpha beta`.", Exec: noOp},
+					{Name: "compat", ShortHelp: "Compatibility alias: use `asc alpha beta`.", Exec: noOp},
+					{Name: "beta", ShortHelp: "Experimental leaf [experimental]", Exec: noOp},
+				},
+			},
+			{Name: "flags", ShortHelp: "Flag evidence", FlagSet: flags, Exec: noOp},
+		},
+	}
+}
+
+func commandByID(t *testing.T, inventory manifest.Inventory, id string) manifest.Command {
+	t.Helper()
+	for _, command := range inventory.Commands {
+		if command.ID == id {
+			return command
+		}
+	}
+	t.Fatalf("command %q not found", id)
+	return manifest.Command{}
+}
+
+func flagByName(t *testing.T, command manifest.Command, name string) manifest.Flag {
+	t.Helper()
+	for _, commandFlag := range command.Flags {
+		if commandFlag.Name == name {
+			return commandFlag
+		}
+	}
+	t.Fatalf("flag %q not found", name)
+	return manifest.Flag{}
+}
+
+func noOp(context.Context, []string) error { return nil }
+
+type stringSliceValue []string
+
+func (v *stringSliceValue) String() string { return strings.Join(*v, ",") }
+
+func (v *stringSliceValue) Set(value string) error {
+	*v = append(*v, value)
+	return nil
+}
+
+func (v *stringSliceValue) Get() any { return []string(*v) }
+
+type opaqueValue string
+
+func (v *opaqueValue) String() string { return string(*v) }
+
+func (v *opaqueValue) Set(value string) error {
+	*v = opaqueValue(value)
+	return nil
+}

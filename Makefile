@@ -192,6 +192,16 @@ generate-command-docs:
 	@echo "$(BLUE)Generating command docs...$(NC)"
 	python3 ./scripts/generate-command-docs.py
 
+.PHONY: generate-command-inventory
+generate-command-inventory:
+	@echo "$(BLUE)Generating command inventory...$(NC)"
+	$(GO) run ./cmd/asc-manifest --root .
+
+.PHONY: check-command-inventory
+check-command-inventory:
+	@echo "$(BLUE)Checking command inventory sync...$(NC)"
+	$(GO) run ./cmd/asc-manifest --root . --check
+
 # Validate docs command lists against live CLI output
 .PHONY: check-command-docs
 check-command-docs:
@@ -226,7 +236,7 @@ check-openapi:
 	python3 ./scripts/generate-schema-index.py --check
 
 .PHONY: check-docs
-check-docs: check-command-docs check-repo-docs check-website-docs check-agent-skills check-openapi
+check-docs: check-command-docs check-command-inventory check-repo-docs check-website-docs check-agent-skills check-openapi
 
 .PHONY: check-wall-of-apps
 check-wall-of-apps:
