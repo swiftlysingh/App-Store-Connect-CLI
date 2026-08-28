@@ -22,6 +22,7 @@ type cursorPayload struct {
 	Subject      string    `json:"subject"`
 	Organization string    `json:"organization"`
 	Operation    string    `json:"operation"`
+	Binding      string    `json:"binding"`
 	NextURL      string    `json:"next_url"`
 	ExpiresAt    time.Time `json:"expires_at"`
 }
@@ -32,6 +33,12 @@ type cursorCodec struct {
 }
 
 func (c cursorCodec) seal(principal Principal, operation, nextURL string) (string, error) {
+	return c.sealBound(principal, operation, "", nextURL)
+}
+
+// sealBound seals a provider pagination URL to one principal, operation, and
+// immutable resource binding. The binding is authenticated but never exposed.
+func (c cursorCodec) sealBound(principal Principal, operation, binding, nextURL string) (string, error) {
 	if nextURL == "" {
 		return "", fmt.Errorf("cursor next URL is required")
 	}
@@ -40,6 +47,7 @@ func (c cursorCodec) seal(principal Principal, operation, nextURL string) (strin
 		Subject:      principal.Subject,
 		Organization: principal.Organization,
 		Operation:    operation,
+		Binding:      binding,
 		NextURL:      nextURL,
 		ExpiresAt:    c.clock().UTC().Add(cursorTTL),
 	})
@@ -66,6 +74,12 @@ func (c cursorCodec) seal(principal Principal, operation, nextURL string) (strin
 }
 
 func (c cursorCodec) open(principal Principal, operation, encoded string) (string, error) {
+	return c.openBound(principal, operation, "", encoded)
+}
+
+// openBound opens a cursor only when its principal, operation, and resource
+// binding exactly match the current request.
+func (c cursorCodec) openBound(principal Principal, operation, binding, encoded string) (string, error) {
 	if encoded == "" || len(encoded) > maxCursorSize {
 		return "", fmt.Errorf("cursor is invalid")
 	}
@@ -92,7 +106,7 @@ func (c cursorCodec) open(principal Principal, operation, encoded string) (strin
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		return "", fmt.Errorf("parse cursor: %w", err)
 	}
-	if decoded.Version != cursorVersion || decoded.Subject != principal.Subject || decoded.Organization != principal.Organization || decoded.Operation != operation || decoded.NextURL == "" || !c.clock().Before(decoded.ExpiresAt) {
+	if decoded.Version != cursorVersion || decoded.Subject != principal.Subject || decoded.Organization != principal.Organization || decoded.Operation != operation || decoded.Binding != binding || decoded.NextURL == "" || !c.clock().Before(decoded.ExpiresAt) {
 		return "", fmt.Errorf("cursor is invalid")
 	}
 	return decoded.NextURL, nil

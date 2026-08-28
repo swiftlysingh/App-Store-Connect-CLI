@@ -15,9 +15,11 @@ non-executable node, or alter source facts.
 
 The generated `manifests/asc-4.10.0.hosted-policy.json` is deterministic. It
 contains every command and flag even when pending, so inventory drift is
-visible without granting execution. The initial overlay is empty. The 51
-non-executable command nodes are reviewed as `group_only` with credential and
-executor `none`; 1,793 executable commands and 8,963 flags remain pending.
+visible without granting execution. The 51 non-executable command nodes are
+reviewed as `group_only` with credential and executor `none`. The exact
+`apps.list`, `apps.view`, and `builds.list` R0 descriptors are also reviewed for
+their typed MCP adapters; 1,790 executable commands and all 8,963 raw CLI flags
+remain pending.
 
 Family and exact tables are planning proposals only. They may suggest a
 category in the generated artifact, but their status stays `needs_review` and

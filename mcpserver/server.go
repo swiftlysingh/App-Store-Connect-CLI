@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	appsListOperation = "apps.list"
-	appsViewOperation = "apps.view"
+	appsListOperation   = "apps.list"
+	appsViewOperation   = "apps.view"
+	buildsListOperation = "builds.list"
 
 	maxRequestTimeout    = 2 * time.Minute
 	maxFilterValues      = 50
@@ -50,6 +51,12 @@ var (
 	}
 	appsViewDescriptor = operationDescriptor{
 		id:             appsViewOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	buildsListDescriptor = operationDescriptor{
+		id:             buildsListOperation,
 		credentialKind: CredentialKindASCAPI,
 		operationClass: OperationClassRead,
 		appScoped:      true,
@@ -243,22 +250,27 @@ func newSafeError(code safeCode) *safeError { return &safeError{code: code} }
 
 type clientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.AppsClient, error)
 
+type buildsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildsClient, error)
+
 type server struct {
-	version            string
-	credentials        CredentialResolver
-	authorizer         Authorizer
-	audit              AuditSink
-	requestTimeout     time.Duration
-	cursors            cursorCodec
-	clock              func() time.Time
-	clientFactory      clientFactory
-	listSchema         *jsonschema.Schema
-	viewSchema         *jsonschema.Schema
-	searchSchema       *jsonschema.Schema
-	specSchema         *jsonschema.Schema
-	capabilitiesSchema *jsonschema.Schema
-	catalog            *catalogIndex
-	streamable         http.Handler
+	version             string
+	credentials         CredentialResolver
+	authorizer          Authorizer
+	audit               AuditSink
+	requestTimeout      time.Duration
+	cursors             cursorCodec
+	clock               func() time.Time
+	clientFactory       clientFactory
+	buildsClientFactory buildsClientFactory
+	listSchema          *jsonschema.Schema
+	viewSchema          *jsonschema.Schema
+	buildsListSchema    *jsonschema.Schema
+	buildsOutputSchema  *jsonschema.Schema
+	searchSchema        *jsonschema.Schema
+	specSchema          *jsonschema.Schema
+	capabilitiesSchema  *jsonschema.Schema
+	catalog             *catalogIndex
+	streamable          http.Handler
 }
 
 // New returns a stateless Streamable HTTP MCP handler.
@@ -289,6 +301,9 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := catalog.validateNamedToolPolicies(); err != nil {
+		return nil, err
+	}
 	listSchema, err := newListAppsSchema()
 	if err != nil {
 		return nil, err
@@ -297,24 +312,35 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	buildsListSchema, err := newListBuildsSchema()
+	if err != nil {
+		return nil, err
+	}
+	buildsOutputSchema, err := newListBuildsOutputSchema()
+	if err != nil {
+		return nil, err
+	}
 	searchSchema, specSchema, capabilitiesSchema, err := newCatalogSchemas()
 	if err != nil {
 		return nil, err
 	}
 	s := &server{
-		version:            strings.TrimSpace(options.Version),
-		credentials:        options.Credentials,
-		authorizer:         options.Authorizer,
-		audit:              options.Audit,
-		requestTimeout:     options.RequestTimeout,
-		clock:              time.Now,
-		clientFactory:      newAppsClient,
-		listSchema:         listSchema,
-		viewSchema:         viewSchema,
-		searchSchema:       searchSchema,
-		specSchema:         specSchema,
-		capabilitiesSchema: capabilitiesSchema,
-		catalog:            catalog,
+		version:             strings.TrimSpace(options.Version),
+		credentials:         options.Credentials,
+		authorizer:          options.Authorizer,
+		audit:               options.Audit,
+		requestTimeout:      options.RequestTimeout,
+		clock:               time.Now,
+		clientFactory:       newAppsClient,
+		buildsClientFactory: newBuildsClient,
+		listSchema:          listSchema,
+		viewSchema:          viewSchema,
+		buildsListSchema:    buildsListSchema,
+		buildsOutputSchema:  buildsOutputSchema,
+		searchSchema:        searchSchema,
+		specSchema:          specSchema,
+		capabilitiesSchema:  capabilitiesSchema,
+		catalog:             catalog,
 	}
 	s.cursors = cursorCodec{key: bytes.Clone(options.CursorKey), clock: func() time.Time { return s.clock() }}
 	s.streamable = mcp.NewStreamableHTTPHandler(s.newMCPServer, &mcp.StreamableHTTPOptions{
@@ -370,6 +396,18 @@ func (s *server) newMCPServer(*http.Request) *mcp.Server {
 		},
 		InputSchema: s.viewSchema.CloneSchemas(),
 	}, s.viewApp)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_builds_list",
+		Description: "List one app's App Store Connect builds using bounded filters and an opaque cursor.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.buildsListSchema.CloneSchemas(),
+		OutputSchema: s.buildsOutputSchema.CloneSchemas(),
+	}, s.listBuilds)
 	staticWorld := false
 	staticAnnotations := &mcp.ToolAnnotations{
 		ReadOnlyHint:    true,
@@ -515,6 +553,14 @@ func (s *server) viewApp(ctx context.Context, _ *mcp.CallToolRequest, input View
 }
 
 func (s *server) execute(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.AppsClient, AppScope) *safeError) *safeError {
+	return executeProvider(s, ctx, operation, appID, s.clientFactory, validate, call)
+}
+
+func (s *server) executeBuilds(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.BuildsClient, AppScope) *safeError) *safeError {
+	return executeProvider(s, ctx, operation, appID, s.buildsClientFactory, validate, call)
+}
+
+func executeProvider[C any](s *server, ctx context.Context, operation operationDescriptor, appID string, factory func(string, string, []byte, time.Duration) (C, error), validate func(Principal) *safeError, call func(context.Context, C, AppScope) *safeError) *safeError {
 	principal, ok := principalFromContext(ctx)
 	if !ok {
 		return newSafeError(codeUnauthenticated)
@@ -605,7 +651,7 @@ func (s *server) execute(ctx context.Context, operation operationDescriptor, app
 		if keyIDErr != nil || issuerIDErr != nil || len(privateKeyPEM) == 0 {
 			operationErr = newSafeError(codeCredentialInvalid)
 		} else {
-			client, err := s.clientFactory(keyID, issuerID, privateKeyPEM, s.requestTimeout)
+			client, err := factory(keyID, issuerID, privateKeyPEM, s.requestTimeout)
 			if err != nil || isNil(client) {
 				operationErr = newSafeError(codeCredentialInvalid)
 			} else {
@@ -684,6 +730,14 @@ func validCredentiallessDescriptor(operation operationDescriptor) bool {
 }
 
 func newAppsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.AppsClient, error) {
+	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+}
+
+func newBuildsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildsClient, error) {
+	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+}
+
+func newASCClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (*asc.Client, error) {
 	return asc.NewClientFromPEMBytesWithTimeoutAndResponseBodyLimits(
 		keyID,
 		issuerID,

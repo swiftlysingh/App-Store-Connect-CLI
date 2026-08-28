@@ -274,7 +274,7 @@ func TestCommandSpecReturnsExactSafeFactsWithoutLongHelp(t *testing.T) {
 	}
 	var output CommandSpecOutput
 	decodeStructured(t, result.StructuredContent, &output)
-	if output.Source.OperationID != "apps.list" || output.Source.CLIPath != "asc apps list" || output.Source.Family != "apps" || output.HostedPolicy.Status != "needs_review" || output.HostedPolicy.Category == nil || *output.HostedPolicy.Category != "render_api" {
+	if output.Source.OperationID != "apps.list" || output.Source.CLIPath != "asc apps list" || output.Source.Family != "apps" || output.HostedPolicy.Status != "reviewed" || output.HostedPolicy.Category == nil || *output.HostedPolicy.Category != "render_api" || output.HostedPolicy.RequiredPermission == nil || *output.HostedPolicy.RequiredPermission != "asc:mcp:read" {
 		t.Fatalf("spec source/policy = %#v", output)
 	}
 	if len(output.Flags) == 0 {
@@ -356,11 +356,11 @@ func TestCapabilitiesExposeLockPendingUnavailableAndNamedTools(t *testing.T) {
 	if capabilities.CanonicalProtocol != "2026-07-28" || len(capabilities.SupportedProtocols) != 1 || capabilities.SupportedProtocols[0] != "2026-07-28" {
 		t.Fatalf("protocols = %#v", capabilities)
 	}
-	wantTools := []string{"asc_apps_list", "asc_apps_view", "asc_catalog_search", "asc_command_spec", "asc_capabilities"}
+	wantTools := []string{"asc_apps_list", "asc_apps_view", "asc_builds_list", "asc_catalog_search", "asc_command_spec", "asc_capabilities"}
 	if !slices.Equal(capabilities.NamedTools, wantTools) {
 		t.Fatalf("named tools = %#v", capabilities.NamedTools)
 	}
-	if capabilities.Counts.Commands != 1844 || capabilities.Counts.Flags != 8963 || capabilities.Counts.ReviewedCommands != 51 || capabilities.Counts.PendingCommands != 1793 || capabilities.Counts.ReviewedFlags != 0 || capabilities.Counts.PendingFlags != 8963 {
+	if capabilities.Counts.Commands != 1844 || capabilities.Counts.Flags != 8963 || capabilities.Counts.ReviewedCommands != 54 || capabilities.Counts.PendingCommands != 1790 || capabilities.Counts.ReviewedFlags != 0 || capabilities.Counts.PendingFlags != 8963 {
 		t.Fatalf("counts = %#v", capabilities.Counts)
 	}
 	if capabilities.Unavailable.Commands != len(capabilities.Unavailable.OperationIDs) || capabilities.Unavailable.Commands != 0 || !capabilities.Unavailable.ReasonsProvided {
@@ -384,6 +384,51 @@ func TestCatalogDataTamperAndGeneratedCountsAreRejected(t *testing.T) {
 	server := newTestServer(t, &fakeAppsClient{})
 	if len(server.catalog.envelope.Commands) != 1844 || server.catalog.envelope.Counts.Flags != 8963 {
 		t.Fatalf("catalog counts = %+v", server.catalog.envelope.Counts)
+	}
+}
+
+func TestNamedToolsRequireExactReviewedPoliciesWhileFlagsRemainPending(t *testing.T) {
+	catalog, err := loadCatalog(embeddedCatalogJSON)
+	if err != nil {
+		t.Fatalf("loadCatalog() error = %v", err)
+	}
+	if err := catalog.validateNamedToolPolicies(); err != nil {
+		t.Fatalf("validateNamedToolPolicies() error = %v", err)
+	}
+	for _, expected := range namedToolPolicyExpectations {
+		command := catalog.envelope.Commands[catalog.byID[expected.operationID]]
+		for _, commandFlag := range command.Flags {
+			if commandFlag.Policy.Status == "reviewed" {
+				t.Fatalf("raw flag %s.%s was implicitly reviewed", expected.operationID, commandFlag.Name)
+			}
+		}
+	}
+
+	for _, test := range []struct {
+		name   string
+		mutate func(*catalogCommandRecord)
+	}{
+		{name: "pending", mutate: func(command *catalogCommandRecord) { command.Policy.Status = "needs_review" }},
+		{name: "wrong category", mutate: func(command *catalogCommandRecord) {
+			value := "render_job"
+			command.Policy.Category = &value
+		}},
+		{name: "executable parent", mutate: func(command *catalogCommandRecord) { command.ExecutableParent = true }},
+		{name: "output drift", mutate: func(command *catalogCommandRecord) {
+			value := "unbounded"
+			command.Policy.OutputLimit = &value
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			drifted := *catalog
+			drifted.envelope = catalog.envelope
+			drifted.envelope.Commands = append([]catalogCommandRecord(nil), catalog.envelope.Commands...)
+			index := drifted.byID[buildsListOperation]
+			test.mutate(&drifted.envelope.Commands[index])
+			if err := drifted.validateNamedToolPolicies(); err == nil {
+				t.Fatal("validateNamedToolPolicies() accepted drift")
+			}
+		})
 	}
 }
 
