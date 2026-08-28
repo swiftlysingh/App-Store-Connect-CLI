@@ -131,8 +131,8 @@ func TestToolDiscoveryIsStrictAndReadOnly(t *testing.T) {
 		} `json:"result"`
 	}
 	decodeResponse(t, listResponse, &listResult)
-	if len(listResult.Result.Tools) != 2 {
-		t.Fatalf("tool count = %d, want 2", len(listResult.Result.Tools))
+	if len(listResult.Result.Tools) != 5 {
+		t.Fatalf("tool count = %d, want 5", len(listResult.Result.Tools))
 	}
 	tools := make(map[string]struct {
 		Annotations map[string]any
@@ -150,6 +150,18 @@ func TestToolDiscoveryIsStrictAndReadOnly(t *testing.T) {
 			t.Fatalf("missing tool %q", name)
 		}
 		if tool.Annotations["readOnlyHint"] != true || tool.Annotations["idempotentHint"] != true || tool.Annotations["destructiveHint"] != false || tool.Annotations["openWorldHint"] != true {
+			t.Fatalf("%s annotations = %#v", name, tool.Annotations)
+		}
+		if tool.InputSchema["additionalProperties"] != false {
+			t.Fatalf("%s input schema is not strict: %#v", name, tool.InputSchema)
+		}
+	}
+	for _, name := range []string{"asc_catalog_search", "asc_command_spec", "asc_capabilities"} {
+		tool, ok := tools[name]
+		if !ok {
+			t.Fatalf("missing tool %q", name)
+		}
+		if tool.Annotations["readOnlyHint"] != true || tool.Annotations["idempotentHint"] != true || tool.Annotations["destructiveHint"] != false || tool.Annotations["openWorldHint"] != false {
 			t.Fatalf("%s annotations = %#v", name, tool.Annotations)
 		}
 		if tool.InputSchema["additionalProperties"] != false {

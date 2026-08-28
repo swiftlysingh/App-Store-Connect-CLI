@@ -27,6 +27,9 @@ const (
 type CredentialKind string
 
 const (
+	// CredentialKindNone marks a read-only host-owned operation that never
+	// resolves or touches an Apple credential.
+	CredentialKindNone CredentialKind = "none"
 	// CredentialKindASCAPI is an App Store Connect API key credential.
 	CredentialKindASCAPI CredentialKind = "asc_api"
 )

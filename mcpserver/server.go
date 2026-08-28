@@ -38,6 +38,7 @@ type operationDescriptor struct {
 	credentialKind CredentialKind
 	operationClass OperationClass
 	appScoped      bool
+	credentialless bool
 }
 
 var (
@@ -52,6 +53,24 @@ var (
 		credentialKind: CredentialKindASCAPI,
 		operationClass: OperationClassRead,
 		appScoped:      true,
+	}
+	catalogSearchDescriptor = operationDescriptor{
+		id:             catalogSearchOperation,
+		credentialKind: CredentialKindNone,
+		operationClass: OperationClassRead,
+		credentialless: true,
+	}
+	commandSpecDescriptor = operationDescriptor{
+		id:             commandSpecOperation,
+		credentialKind: CredentialKindNone,
+		operationClass: OperationClassRead,
+		credentialless: true,
+	}
+	capabilitiesDescriptor = operationDescriptor{
+		id:             capabilitiesOperation,
+		credentialKind: CredentialKindNone,
+		operationClass: OperationClassRead,
+		credentialless: true,
 	}
 )
 
@@ -225,17 +244,21 @@ func newSafeError(code safeCode) *safeError { return &safeError{code: code} }
 type clientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.AppsClient, error)
 
 type server struct {
-	version        string
-	credentials    CredentialResolver
-	authorizer     Authorizer
-	audit          AuditSink
-	requestTimeout time.Duration
-	cursors        cursorCodec
-	clock          func() time.Time
-	clientFactory  clientFactory
-	listSchema     *jsonschema.Schema
-	viewSchema     *jsonschema.Schema
-	streamable     http.Handler
+	version            string
+	credentials        CredentialResolver
+	authorizer         Authorizer
+	audit              AuditSink
+	requestTimeout     time.Duration
+	cursors            cursorCodec
+	clock              func() time.Time
+	clientFactory      clientFactory
+	listSchema         *jsonschema.Schema
+	viewSchema         *jsonschema.Schema
+	searchSchema       *jsonschema.Schema
+	specSchema         *jsonschema.Schema
+	capabilitiesSchema *jsonschema.Schema
+	catalog            *catalogIndex
+	streamable         http.Handler
 }
 
 // New returns a stateless Streamable HTTP MCP handler.
@@ -262,6 +285,10 @@ func newServer(options Options) (*server, error) {
 	if options.RequestTimeout <= 0 || options.RequestTimeout > maxRequestTimeout {
 		return nil, fmt.Errorf("request timeout must be greater than zero and at most %s", maxRequestTimeout)
 	}
+	catalog, err := loadCatalog(embeddedCatalogJSON)
+	if err != nil {
+		return nil, err
+	}
 	listSchema, err := newListAppsSchema()
 	if err != nil {
 		return nil, err
@@ -270,16 +297,24 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	searchSchema, specSchema, capabilitiesSchema, err := newCatalogSchemas()
+	if err != nil {
+		return nil, err
+	}
 	s := &server{
-		version:        strings.TrimSpace(options.Version),
-		credentials:    options.Credentials,
-		authorizer:     options.Authorizer,
-		audit:          options.Audit,
-		requestTimeout: options.RequestTimeout,
-		clock:          time.Now,
-		clientFactory:  newAppsClient,
-		listSchema:     listSchema,
-		viewSchema:     viewSchema,
+		version:            strings.TrimSpace(options.Version),
+		credentials:        options.Credentials,
+		authorizer:         options.Authorizer,
+		audit:              options.Audit,
+		requestTimeout:     options.RequestTimeout,
+		clock:              time.Now,
+		clientFactory:      newAppsClient,
+		listSchema:         listSchema,
+		viewSchema:         viewSchema,
+		searchSchema:       searchSchema,
+		specSchema:         specSchema,
+		capabilitiesSchema: capabilitiesSchema,
+		catalog:            catalog,
 	}
 	s.cursors = cursorCodec{key: bytes.Clone(options.CursorKey), clock: func() time.Time { return s.clock() }}
 	s.streamable = mcp.NewStreamableHTTPHandler(s.newMCPServer, &mcp.StreamableHTTPOptions{
@@ -292,9 +327,18 @@ func newServer(options Options) (*server, error) {
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodPost && !hasCanonicalProtocolHeader(request.Header) {
+		http.Error(w, "unsupported MCP protocol version", http.StatusBadRequest)
+		return
+	}
 	ctx, cancel := context.WithTimeout(request.Context(), s.requestTimeout)
 	defer cancel()
 	s.streamable.ServeHTTP(w, request.WithContext(ctx))
+}
+
+func hasCanonicalProtocolHeader(header http.Header) bool {
+	values := header.Values("Mcp-Protocol-Version")
+	return len(values) == 1 && values[0] == "2026-07-28"
 }
 
 func (s *server) newMCPServer(*http.Request) *mcp.Server {
@@ -326,6 +370,31 @@ func (s *server) newMCPServer(*http.Request) *mcp.Server {
 		},
 		InputSchema: s.viewSchema.CloneSchemas(),
 	}, s.viewApp)
+	staticWorld := false
+	staticAnnotations := &mcp.ToolAnnotations{
+		ReadOnlyHint:    true,
+		IdempotentHint:  true,
+		DestructiveHint: &readOnly,
+		OpenWorldHint:   &staticWorld,
+	}
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_catalog_search",
+		Description: "Search the locked ASC command catalog by operation ID, CLI path, family, lifecycle, or short summary.",
+		Annotations: staticAnnotations,
+		InputSchema: s.searchSchema.CloneSchemas(),
+	}, s.searchCatalog)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_command_spec",
+		Description: "Return the exact locked source facts, flags, aliases, and hosted policy for one operation ID.",
+		Annotations: staticAnnotations,
+		InputSchema: s.specSchema.CloneSchemas(),
+	}, s.commandSpec)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_capabilities",
+		Description: "Report the locked ASC release, catalog counts, protocol support, named tools, and pending or unavailable coverage.",
+		Annotations: staticAnnotations,
+		InputSchema: s.capabilitiesSchema.CloneSchemas(),
+	}, s.capabilities)
 	return server
 }
 
@@ -548,6 +617,70 @@ func (s *server) execute(ctx context.Context, operation operationDescriptor, app
 		operationErr = newSafeError(codeCredentialUnavailable)
 	}
 	return finish(operationErr)
+}
+
+// executeCredentialless is the deliberately separate path for host-owned
+// read-only catalog tools. It performs the same principal, authorization, and
+// sanitized audit checks as provider-backed operations, but has no credential
+// resolver or provider client callback at all.
+func (s *server) executeCredentialless(ctx context.Context, operation operationDescriptor, validate func(Principal) *safeError, call func(context.Context) *safeError) *safeError {
+	principal, ok := principalFromContext(ctx)
+	if !ok {
+		return newSafeError(codeUnauthenticated)
+	}
+	started := s.clock()
+	finish := func(operationErr *safeError) *safeError {
+		outcome, code := "success", "ok"
+		if operationErr != nil {
+			outcome, code = "failure", string(operationErr.code)
+		}
+		duration := s.clock().Sub(started)
+		if duration < 0 {
+			duration = 0
+		}
+		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.requestTimeout)
+		defer cancel()
+		if err := s.audit.Record(auditCtx, AuditEvent{
+			Subject:      principal.Subject,
+			Organization: principal.Organization,
+			Operation:    operation.id,
+			Outcome:      outcome,
+			Code:         code,
+			Duration:     duration,
+		}); err != nil && operationErr == nil {
+			return newSafeError(codeAuditUnavailable)
+		}
+		return operationErr
+	}
+	if !validCredentiallessDescriptor(operation) {
+		return finish(newSafeError(codeCredentialInvalid))
+	}
+	if err := s.authorizer.Authorize(ctx, AuthorizationRequest{
+		Principal: principal,
+		Operation: operation.id,
+	}); err != nil {
+		return finish(newSafeError(codePermissionDenied))
+	}
+	if operationErr := validate(principal); operationErr != nil {
+		return finish(operationErr)
+	}
+	return finish(call(ctx))
+}
+
+func validCredentiallessDescriptor(operation operationDescriptor) bool {
+	if !operation.credentialless || operation.credentialKind != CredentialKindNone || operation.operationClass != OperationClassRead || operation.appScoped {
+		return false
+	}
+	switch operation.id {
+	case catalogSearchOperation:
+		return operation == catalogSearchDescriptor
+	case commandSpecOperation:
+		return operation == commandSpecDescriptor
+	case capabilitiesOperation:
+		return operation == capabilitiesDescriptor
+	default:
+		return false
+	}
 }
 
 func newAppsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.AppsClient, error) {

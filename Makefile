@@ -216,6 +216,18 @@ report-hosted-policy:
 check-hosted-policy:
 	@echo "$(BLUE)Checking hosted execution policy lock and structure...$(NC)"
 	$(GO) run ./cmd/asc-host-policy --root . --check
+	@echo "$(BLUE)Checking generated MCP catalog lock...$(NC)"
+	$(GO) run ./cmd/asc-catalog --root . --check
+
+.PHONY: generate-mcp-catalog
+generate-mcp-catalog:
+	@echo "$(BLUE)Generating compact MCP catalog...$(NC)"
+	$(GO) run ./cmd/asc-catalog --root .
+
+.PHONY: check-mcp-catalog
+check-mcp-catalog:
+	@echo "$(BLUE)Checking generated MCP catalog lock...$(NC)"
+	$(GO) run ./cmd/asc-catalog --root . --check
 
 # The reviewed overlay is intentionally incomplete during initial migration.
 # Keep this strict execution gate available locally, but do not add it to CI
@@ -338,7 +350,9 @@ help:
 	@echo "  generate-command-docs Generate docs/COMMANDS.md from live CLI help"
 	@echo "  check-command-docs Validate docs command lists against live CLI help"
 	@echo "  generate-hosted-policy Generate the hosted-policy sidecar from the reviewed overlay"
+	@echo "  generate-mcp-catalog Generate the compact MCP catalog from the locked inventory"
 	@echo "  check-hosted-policy Check hosted-policy lock, structure, and generated output"
+	@echo "  check-mcp-catalog   Check compact MCP catalog against the locked inventory"
 	@echo "  check-hosted-policy-complete Require a fully reviewed hosted-policy overlay"
 	@echo "  check-repo-docs Validate local links in repository markdown docs"
 	@echo "  check-website-docs Validate Mintlify website navigation, links, and CLI examples"
