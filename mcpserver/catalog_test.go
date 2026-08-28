@@ -360,7 +360,7 @@ func TestCapabilitiesExposeLockPendingUnavailableAndNamedTools(t *testing.T) {
 	if !slices.Equal(capabilities.NamedTools, wantTools) {
 		t.Fatalf("named tools = %#v", capabilities.NamedTools)
 	}
-	if capabilities.Counts.Commands != 1844 || capabilities.Counts.Flags != 8963 || capabilities.Counts.ReviewedCommands != 55 || capabilities.Counts.PendingCommands != 1789 || capabilities.Counts.ReviewedFlags != 0 || capabilities.Counts.PendingFlags != 8963 {
+	if capabilities.Counts.Commands != 1844 || capabilities.Counts.Flags != 8963 || capabilities.Counts.ReviewedCommands != 55 || capabilities.Counts.PendingCommands != 1789 || capabilities.Counts.ReviewedFlags != 2751 || capabilities.Counts.PendingFlags != 6212 {
 		t.Fatalf("counts = %#v", capabilities.Counts)
 	}
 	if capabilities.Unavailable.Commands != len(capabilities.Unavailable.OperationIDs) || capabilities.Unavailable.Commands != 0 || !capabilities.Unavailable.ReasonsProvided {
@@ -387,7 +387,7 @@ func TestCatalogDataTamperAndGeneratedCountsAreRejected(t *testing.T) {
 	}
 }
 
-func TestNamedToolsRequireExactReviewedPoliciesWhileFlagsRemainPending(t *testing.T) {
+func TestNamedToolsRequireExactReviewedPoliciesWhileUnclassifiedFlagsRemainPending(t *testing.T) {
 	catalog, err := loadCatalog(embeddedCatalogJSON)
 	if err != nil {
 		t.Fatalf("loadCatalog() error = %v", err)
@@ -398,8 +398,11 @@ func TestNamedToolsRequireExactReviewedPoliciesWhileFlagsRemainPending(t *testin
 	for _, expected := range namedToolPolicyExpectations {
 		command := catalog.envelope.Commands[catalog.byID[expected.operationID]]
 		for _, commandFlag := range command.Flags {
-			if commandFlag.Policy.Status == "reviewed" {
-				t.Fatalf("raw flag %s.%s was implicitly reviewed", expected.operationID, commandFlag.Name)
+			if commandFlag.Policy.Status != "reviewed" {
+				continue
+			}
+			if commandFlag.Policy.Behavior == nil || (*commandFlag.Policy.Behavior != "output" && *commandFlag.Policy.Behavior != "compatibility_only") {
+				t.Fatalf("raw non-output flag %s.%s was implicitly reviewed", expected.operationID, commandFlag.Name)
 			}
 		}
 	}

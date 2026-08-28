@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -218,6 +219,110 @@ func TestLockedPolicyArtifactsMatchGeneratedLock(t *testing.T) {
 		summary.ReviewedFlags != hostpolicylock.ReviewedFlags || summary.UnclassifiedFlags != hostpolicylock.PendingFlags {
 		t.Fatalf("locked policy summary = %+v", summary)
 	}
+}
+
+func TestReviewedOverlayCoversExactlySourceDescribedOutputFlags(t *testing.T) {
+	inventoryBytes := readInventory(t)
+	inventory, err := hostpolicy.DecodeInventory(inventoryBytes)
+	if err != nil {
+		t.Fatalf("decode inventory: %v", err)
+	}
+	overlayBytes := readArtifact(t, "asc-4.10.0.hosted-policy.reviewed.json")
+	overlay, err := hostpolicy.DecodeReviewOverlay(overlayBytes)
+	if err != nil {
+		t.Fatalf("decode reviewed overlay: %v", err)
+	}
+
+	eligible := make(map[string]manifest.Flag)
+	for _, command := range inventory.Commands {
+		for _, commandFlag := range command.Flags {
+			if commandFlag.Behavior == nil || (*commandFlag.Behavior != "output" && *commandFlag.Behavior != "compatibility_only") || commandFlag.SemanticType == nil || commandFlag.Required == nil || commandFlag.Enum == nil || commandFlag.Repeatable == nil || commandFlag.Sensitive == nil || len(commandFlag.Aliases) != 0 {
+				continue
+			}
+			eligible[command.ID+"\x00"+commandFlag.Name] = commandFlag
+		}
+	}
+	if got, want := len(eligible), 2751; got != want {
+		t.Fatalf("source-described output flag count = %d, want %d", got, want)
+	}
+	if got, want := len(overlay.Flags), 2751; got != want {
+		t.Fatalf("reviewed output flag count = %d, want %d", got, want)
+	}
+
+	seen := make(map[string]struct{}, len(overlay.Flags))
+	for _, review := range overlay.Flags {
+		key := review.CommandID + "\x00" + review.Name
+		source, ok := eligible[key]
+		if !ok {
+			t.Fatalf("overlay reviewed flag outside source-described set: %s.%s", review.CommandID, review.Name)
+		}
+		if _, duplicate := seen[key]; duplicate {
+			t.Fatalf("overlay repeated reviewed flag %s.%s", review.CommandID, review.Name)
+		}
+		seen[key] = struct{}{}
+		if review.Status != hostpolicy.StatusReviewed || review.Type != *source.SemanticType || review.TypeSource != "manifest.semantic_type" || review.Required != *source.Required || !slices.Equal(review.Enum, source.Enum) || review.Repeatable != *source.Repeatable || review.Sensitive != *source.Sensitive {
+			t.Fatalf("reviewed flag %s.%s does not mirror source metadata: review=%+v source=%+v", review.CommandID, review.Name, review, source)
+		}
+	}
+	if got := len(seen); got != len(eligible) {
+		t.Fatalf("reviewed output flag key count = %d, want %d", got, len(eligible))
+	}
+
+	document, err := hostpolicy.BuildLockedWithOverlay(inventory, inventoryBytes, overlayBytes)
+	if err != nil {
+		t.Fatalf("build locked policy: %v", err)
+	}
+	summary := document.Summary()
+	if summary.ReviewedCommands != 55 || summary.UnclassifiedCommands != 1789 || summary.ReviewedFlags != 2751 || summary.UnclassifiedFlags != 6212 {
+		t.Fatalf("policy summary = %+v, want 55/1789 commands and 2751/6212 flags", summary)
+	}
+	for _, id := range []string{"migrate.metadata.pull", "migrate.metadata.push", "migrate.metadata.validate"} {
+		command, ok := document.LookupCommand(id)
+		if !ok || command.Status == hostpolicy.StatusReviewed {
+			t.Fatalf("operation alias %q was authorized without a canonical command review: %+v", id, command)
+		}
+	}
+}
+
+func TestReviewedOutputFlagOverlayRejectsSourceDriftAndAliases(t *testing.T) {
+	inventoryBytes := readInventory(t)
+	inventory, err := hostpolicy.DecodeInventory(inventoryBytes)
+	if err != nil {
+		t.Fatalf("decode inventory: %v", err)
+	}
+	overlayBytes := readArtifact(t, "asc-4.10.0.hosted-policy.reviewed.json")
+	overlay, err := hostpolicy.DecodeReviewOverlay(overlayBytes)
+	if err != nil {
+		t.Fatalf("decode reviewed overlay: %v", err)
+	}
+
+	drifted := overlay
+	drifted.Flags = append([]hostpolicy.FlagReview(nil), overlay.Flags...)
+	for index := range drifted.Flags {
+		if drifted.Flags[index].Type == "string" {
+			drifted.Flags[index].Type = "bool"
+			assertOverlayRejected(t, inventory, inventoryBytes, drifted, "policy type drifted")
+			break
+		}
+	}
+
+	for _, command := range inventory.Commands {
+		for _, commandFlag := range command.Flags {
+			if len(commandFlag.Aliases) == 0 {
+				continue
+			}
+			aliasReview := hostpolicy.FlagReview{
+				CommandID: command.ID, Name: commandFlag.Name, Status: hostpolicy.StatusReviewed,
+				Type: "string", TypeSource: "test", Enum: []string{}, Evidence: []string{"test"},
+			}
+			aliased := overlay
+			aliased.Flags = append([]hostpolicy.FlagReview(nil), overlay.Flags...)
+			aliased.Flags = append(aliased.Flags, aliasReview)
+			assertOverlayRejected(t, inventory, inventoryBytes, aliased, "cannot directly review flag alias")
+			return
+		}
+	}
+	t.Fatal("locked inventory contains no source flag alias")
 }
 
 func TestStrictValidateRejectsPendingCommandAndFlag(t *testing.T) {

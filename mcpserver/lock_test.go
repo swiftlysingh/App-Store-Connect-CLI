@@ -10,11 +10,11 @@ func TestLockedCatalog(t *testing.T) {
 		got.TagSigned {
 		t.Fatalf("LockedCatalog() = %+v", got)
 	}
-	if got.Policy.SHA256 != "488378b469d6c87943e22acf27780247dca98bed2d12157432f78ead371e2489" ||
-		got.Policy.ReviewedOverlaySHA256 != "2c8623d1097c6849055f23f38c8bfb641d2abd9311110365a44a67e15c43a146" ||
+	if got.Policy.SHA256 != "6b90651b5bdcf0f43e073c29b6531b5f6eaf78cce325f1c5d28ae12ba09180bd" ||
+		got.Policy.ReviewedOverlaySHA256 != "699623908029c5187b03eeeeccd5a761c9c1e04601ee3751849822b8299ef84d" ||
 		got.Policy.Commands != 1844 || got.Policy.Flags != 8963 ||
 		got.Policy.ReviewedCommands != 55 || got.Policy.PendingCommands != 1789 ||
-		got.Policy.ReviewedFlags != 0 || got.Policy.PendingFlags != 8963 {
+		got.Policy.ReviewedFlags != 2751 || got.Policy.PendingFlags != 6212 {
 		t.Fatalf("LockedCatalog().Policy = %+v", got.Policy)
 	}
 }
