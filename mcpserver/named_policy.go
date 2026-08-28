@@ -17,6 +17,8 @@ var namedToolPolicyExpectations = []namedToolPolicyExpectation{
 	{operationID: buildsBuildBetaDetailViewOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
 	{operationID: buildsInfoOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
 	{operationID: buildsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
+	{operationID: buildsUploadsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
+	{operationID: buildsUploadsViewOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
 	{operationID: versionsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
 	{operationID: versionsViewOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
 	{operationID: testFlightPreReleaseBuildsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},

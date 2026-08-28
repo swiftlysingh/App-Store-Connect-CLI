@@ -24,6 +24,8 @@ const (
 	buildsBuildBetaDetailViewOperation      = "builds.build-beta-detail.view"
 	buildsInfoOperation                     = "builds.info"
 	buildsListOperation                     = "builds.list"
+	buildsUploadsListOperation              = "builds.uploads.list"
+	buildsUploadsViewOperation              = "builds.uploads.view"
 	testFlightPreReleaseBuildsListOperation = "testflight.pre-release.builds.list"
 	testFlightPreReleaseListOperation       = "testflight.pre-release.list"
 	testFlightPreReleaseViewOperation       = "testflight.pre-release.view"
@@ -64,6 +66,18 @@ var (
 	}
 	buildsListDescriptor = operationDescriptor{
 		id:             buildsListOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	buildsUploadsListDescriptor = operationDescriptor{
+		id:             buildsUploadsListOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	buildsUploadsViewDescriptor = operationDescriptor{
+		id:             buildsUploadsViewOperation,
 		credentialKind: CredentialKindASCAPI,
 		operationClass: OperationClassRead,
 		appScoped:      true,
@@ -301,6 +315,8 @@ type clientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout ti
 
 type buildsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildsClient, error)
 
+type buildUploadsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildUploadsClient, error)
+
 type buildInfoClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildInfoClient, error)
 
 type buildBetaDetailClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildBetaDetailClient, error)
@@ -319,6 +335,7 @@ type server struct {
 	clock                            func() time.Time
 	clientFactory                    clientFactory
 	buildsClientFactory              buildsClientFactory
+	buildUploadsClientFactory        buildUploadsClientFactory
 	buildInfoClientFactory           buildInfoClientFactory
 	buildBetaDetailClientFactory     buildBetaDetailClientFactory
 	versionsClientFactory            versionsClientFactory
@@ -331,6 +348,10 @@ type server struct {
 	buildBetaDetailViewOutputSchema  *jsonschema.Schema
 	buildsListSchema                 *jsonschema.Schema
 	buildsOutputSchema               *jsonschema.Schema
+	buildUploadsListSchema           *jsonschema.Schema
+	buildUploadsListOutputSchema     *jsonschema.Schema
+	buildUploadsViewSchema           *jsonschema.Schema
+	buildUploadsViewOutputSchema     *jsonschema.Schema
 	versionsListSchema               *jsonschema.Schema
 	versionsListOutputSchema         *jsonschema.Schema
 	versionsViewSchema               *jsonschema.Schema
@@ -411,6 +432,22 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	buildUploadsListSchema, err := newListBuildUploadsSchema()
+	if err != nil {
+		return nil, err
+	}
+	buildUploadsListOutputSchema, err := newListBuildUploadsOutputSchema()
+	if err != nil {
+		return nil, err
+	}
+	buildUploadsViewSchema, err := newViewBuildUploadSchema()
+	if err != nil {
+		return nil, err
+	}
+	buildUploadsViewOutputSchema, err := newViewBuildUploadOutputSchema()
+	if err != nil {
+		return nil, err
+	}
 	versionsListSchema, err := newListVersionsSchema()
 	if err != nil {
 		return nil, err
@@ -464,6 +501,7 @@ func newServer(options Options) (*server, error) {
 		clock:                            time.Now,
 		clientFactory:                    newAppsClient,
 		buildsClientFactory:              newBuildsClient,
+		buildUploadsClientFactory:        newBuildUploadsClient,
 		buildInfoClientFactory:           newBuildInfoClient,
 		buildBetaDetailClientFactory:     newBuildBetaDetailClient,
 		versionsClientFactory:            newVersionsClient,
@@ -476,6 +514,10 @@ func newServer(options Options) (*server, error) {
 		buildBetaDetailViewOutputSchema:  buildBetaDetailViewOutputSchema,
 		buildsListSchema:                 buildsListSchema,
 		buildsOutputSchema:               buildsOutputSchema,
+		buildUploadsListSchema:           buildUploadsListSchema,
+		buildUploadsListOutputSchema:     buildUploadsListOutputSchema,
+		buildUploadsViewSchema:           buildUploadsViewSchema,
+		buildUploadsViewOutputSchema:     buildUploadsViewOutputSchema,
 		versionsListSchema:               versionsListSchema,
 		versionsListOutputSchema:         versionsListOutputSchema,
 		versionsViewSchema:               versionsViewSchema,
@@ -581,6 +623,30 @@ func (s *server) newMCPServer(*http.Request) *mcp.Server {
 		InputSchema:  s.buildsListSchema.CloneSchemas(),
 		OutputSchema: s.buildsOutputSchema.CloneSchemas(),
 	}, s.listBuilds)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_builds_uploads_list",
+		Description: "List one app's App Store Connect build uploads using bounded filters and an opaque cursor.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.buildUploadsListSchema.CloneSchemas(),
+		OutputSchema: s.buildUploadsListOutputSchema.CloneSchemas(),
+	}, s.listBuildUploads)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_builds_uploads_view",
+		Description: "View one app-bound App Store Connect build upload by its identifier.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.buildUploadsViewSchema.CloneSchemas(),
+		OutputSchema: s.buildUploadsViewOutputSchema.CloneSchemas(),
+	}, s.viewBuildUpload)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "asc_versions_list",
 		Description: "List one app's App Store Connect versions using bounded filters and an opaque cursor.",
@@ -793,6 +859,10 @@ func (s *server) executeBuilds(ctx context.Context, operation operationDescripto
 	return executeProvider(s, ctx, operation, appID, s.buildsClientFactory, validate, call)
 }
 
+func (s *server) executeBuildUploads(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.BuildUploadsClient, AppScope) *safeError) *safeError {
+	return executeProvider(s, ctx, operation, appID, s.buildUploadsClientFactory, validate, call)
+}
+
 func (s *server) executeBuildInfo(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.BuildInfoClient, AppScope) *safeError) *safeError {
 	return executeProvider(s, ctx, operation, appID, s.buildInfoClientFactory, validate, call)
 }
@@ -983,6 +1053,10 @@ func newAppsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Du
 }
 
 func newBuildsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildsClient, error) {
+	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+}
+
+func newBuildUploadsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildUploadsClient, error) {
 	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
 }
 
