@@ -1453,6 +1453,14 @@ func BindOutputFlagsWithAllowed(fs *flag.FlagSet, flagName, defaultValue, usage 
 		pretty:  &prettyValue,
 		allowed: slices.Clone(allowed),
 	}, name, usage)
+	RegisterHostInputDescriptor(fs.Lookup(name), HostInputDescriptor{
+		SemanticType: "string",
+		Required:     optionalHostInputRequired(false),
+		Enum:         allowed,
+		Repeatable:   false,
+		Sensitive:    false,
+		Behavior:     HostInputOutput,
+	})
 
 	return OutputFlags{
 		Output: &outputValue,
@@ -1468,6 +1476,14 @@ func BindPrettyJSONFlag(fs *flag.FlagSet) *bool {
 
 func bindPrettyJSONFlagWithValue(fs *flag.FlagSet, value *bool) *bool {
 	fs.BoolVar(value, "pretty", false, "Pretty-print JSON output")
+	RegisterHostInputDescriptor(fs.Lookup("pretty"), HostInputDescriptor{
+		SemanticType: "bool",
+		Required:     optionalHostInputRequired(false),
+		Enum:         []string{},
+		Repeatable:   false,
+		Sensitive:    false,
+		Behavior:     HostInputOutput,
+	})
 	return value
 }
 

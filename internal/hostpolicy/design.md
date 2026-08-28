@@ -9,8 +9,9 @@ The checked-in `manifests/asc-4.10.0.hosted-policy.reviewed.json` file is the
 only authority for an executable command or flag review. It contains complete,
 exact-ID descriptors. Its schema version, source lock, and command-inventory
 digest must match before the generator merges it. The merge keeps CLI paths,
-flags, defaults, lifecycle facts, and aliases from the inventory. An overlay
-cannot create a key, replace a non-executable node, or alter source facts.
+flags, defaults, lifecycle facts, aliases, and compiler-owned host input
+metadata from the inventory. An overlay cannot create a key, replace a
+non-executable node, or alter source facts.
 
 The generated `manifests/asc-4.10.0.hosted-policy.json` is deterministic. It
 contains every command and flag even when pending, so inventory drift is

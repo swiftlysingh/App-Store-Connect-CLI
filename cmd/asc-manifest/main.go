@@ -70,7 +70,10 @@ func buildInventory() ([]byte, error) {
 	restoreEnvironment := useCanonicalEnvironment()
 	defer restoreEnvironment()
 
-	inventory := manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource())
+	inventory, err := manifest.BuildChecked(asccommand.RootCommand(manifest.Release), manifest.LockedSource())
+	if err != nil {
+		return nil, err
+	}
 	if err := manifest.ValidateSourceAliases(inventory); err != nil {
 		return nil, fmt.Errorf("validate command aliases: %w", err)
 	}

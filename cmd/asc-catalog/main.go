@@ -97,6 +97,7 @@ type catalogFlag struct {
 	TakesValue   bool              `json:"takes_value"`
 	Visible      bool              `json:"visible"`
 	Deprecated   bool              `json:"deprecated"`
+	Behavior     *string           `json:"behavior"`
 	Policy       catalogFlagPolicy `json:"policy"`
 }
 
@@ -109,6 +110,7 @@ type catalogFlagPolicy struct {
 	Enum       []string       `json:"enum"`
 	Repeatable *bool          `json:"repeatable"`
 	Sensitive  *bool          `json:"sensitive"`
+	Behavior   *string        `json:"behavior"`
 	Aliases    []catalogAlias `json:"aliases"`
 	AliasOf    *string        `json:"alias_of"`
 	Evidence   []string       `json:"evidence"`
@@ -312,6 +314,7 @@ func buildCatalog(inventoryBytes, policyBytes, overlayBytes []byte) ([]byte, err
 				TakesValue:   sourceFlag.TakesValue,
 				Visible:      sourceFlag.Visible,
 				Deprecated:   sourceFlag.Deprecated,
+				Behavior:     cloneString(sourceFlag.Behavior),
 				Policy:       flagPolicyData(flagPolicy),
 			})
 		}
@@ -398,6 +401,7 @@ func flagPolicyData(value hostpolicy.FlagPolicy) catalogFlagPolicy {
 		Enum:       append([]string{}, value.Enum...),
 		Repeatable: cloneBool(value.Repeatable),
 		Sensitive:  cloneBool(value.Sensitive),
+		Behavior:   cloneString(value.Behavior),
 		Aliases:    aliases(value.Aliases),
 		AliasOf:    cloneString(value.AliasOf),
 		Evidence:   append([]string{}, value.Evidence...),

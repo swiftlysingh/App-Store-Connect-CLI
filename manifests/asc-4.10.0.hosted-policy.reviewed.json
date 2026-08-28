@@ -8,7 +8,7 @@
     "linux_arm64_sha256": "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598",
     "tag_signed": false
   },
-  "manifest_sha256": "350fa118539fc8b828d3ba47866d40722239a182777d3e3995d8ca8065b5bc8f",
+  "manifest_sha256": "cf3f647eb8c07afc1195810d01bcb69e33f2defeed7696ba52cbe36074d35265",
   "commands": [],
   "flags": []
 }

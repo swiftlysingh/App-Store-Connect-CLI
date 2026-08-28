@@ -125,6 +125,7 @@ type FlagPolicy struct {
 	Enum       []string             `json:"enum"`
 	Repeatable *bool                `json:"repeatable"`
 	Sensitive  *bool                `json:"sensitive"`
+	Behavior   *string              `json:"behavior"`
 	Aliases    []Alias              `json:"aliases"`
 	AliasOf    *string              `json:"alias_of"`
 	Evidence   []string             `json:"evidence"`
@@ -271,6 +272,7 @@ func cloneDocument(document Document) Document {
 	for index := range copyDocument.Flags {
 		commandFlag := &copyDocument.Flags[index]
 		commandFlag.Enum = cloneStrings(commandFlag.Enum)
+		commandFlag.Behavior = cloneString(commandFlag.Behavior)
 		commandFlag.Aliases = cloneAliases(commandFlag.Aliases)
 		commandFlag.Evidence = cloneStrings(commandFlag.Evidence)
 		sortAliases(commandFlag.Aliases)

@@ -450,6 +450,7 @@ func mergeCommandReview(base CommandPolicy, review CommandReview) CommandPolicy 
 func mergeFlagReview(base FlagPolicy, review FlagReview) FlagPolicy {
 	merged := flagReviewPolicy(review)
 	merged.Default = base.Default
+	merged.Behavior = cloneString(base.Behavior)
 	merged.Aliases = cloneAliases(base.Aliases)
 	merged.AliasOf = cloneString(base.AliasOf)
 	return merged

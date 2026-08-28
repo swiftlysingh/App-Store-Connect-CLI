@@ -124,6 +124,38 @@ func TestBuildLockedIsByteDeterministic(t *testing.T) {
 	}
 }
 
+func TestBuildProjectsHostInputMetadataWithoutReviewingFlags(t *testing.T) {
+	output := "output"
+	compatibilityOnly := "compatibility_only"
+	semanticType := "string"
+	required := false
+	repeatable := false
+	sensitive := false
+	inventory := manifest.Inventory{Source: manifest.LockedSource(), Commands: []manifest.Command{{
+		ID: "canonical", CLIPath: "asc canonical", Executable: true, Lifecycle: manifest.LifecycleStable,
+		Flags: []manifest.Flag{{
+			Name: "output", Aliases: []string{}, Default: "json", SemanticType: &semanticType,
+			Required: &required, Enum: []string{"json", "table"}, Repeatable: &repeatable, Sensitive: &sensitive, Behavior: &output,
+		}},
+	}, {
+		ID: "legacy", CLIPath: "asc legacy", Executable: true, Lifecycle: manifest.LifecycleCompatibilityAlias,
+		Flags: []manifest.Flag{{
+			Name: "output", Aliases: []string{}, Default: "json", SemanticType: &semanticType,
+			Required: &required, Enum: []string{"json", "table"}, Repeatable: &repeatable, Sensitive: &sensitive, Behavior: &compatibilityOnly,
+		}},
+	}}}
+	document := hostpolicy.Build(inventory, []byte("synthetic inventory"))
+
+	canonical, ok := document.LookupFlag("canonical", "output")
+	if !ok || canonical.Status != hostpolicy.StatusNeedsReview || canonical.Behavior == nil || *canonical.Behavior != output || canonical.Required == nil || *canonical.Required || canonical.Repeatable == nil || *canonical.Repeatable || canonical.Sensitive == nil || *canonical.Sensitive || canonical.Type == nil || *canonical.Type != semanticType || strings.Join(canonical.Enum, ",") != "json,table" {
+		t.Fatalf("canonical host input policy = %+v", canonical)
+	}
+	legacy, ok := document.LookupFlag("legacy", "output")
+	if !ok || legacy.Status != hostpolicy.StatusNeedsReview || legacy.Behavior == nil || *legacy.Behavior != compatibilityOnly {
+		t.Fatalf("compatibility host input policy = %+v", legacy)
+	}
+}
+
 func TestBuildLockedWithOverlayIsByteDeterministic(t *testing.T) {
 	inventoryBytes := readInventory(t)
 	inventory, err := hostpolicy.DecodeInventory(inventoryBytes)
@@ -587,6 +619,30 @@ func TestValidateAgainstInventoryRejectsSourceAliasDrift(t *testing.T) {
 	}
 	if err := hostpolicy.ValidateAgainstInventory(document, inventory, inventoryBytes, false); err == nil || !strings.Contains(err.Error(), "aliases drifted") {
 		t.Fatalf("source alias drift error = %v", err)
+	}
+}
+
+func TestValidateAgainstInventoryRejectsHostInputMetadataDrift(t *testing.T) {
+	inventoryBytes := readInventory(t)
+	inventory, err := hostpolicy.DecodeInventory(inventoryBytes)
+	if err != nil {
+		t.Fatalf("decode inventory: %v", err)
+	}
+	document := mustBuildLocked(t, inventory, inventoryBytes)
+	drifted := false
+	for index := range document.Flags {
+		if document.Flags[index].Behavior == nil {
+			continue
+		}
+		document.Flags[index].Behavior = nil
+		drifted = true
+		break
+	}
+	if !drifted {
+		t.Fatal("locked inventory contains no host input metadata")
+	}
+	if err := hostpolicy.ValidateAgainstInventory(document, inventory, inventoryBytes, false); err == nil || !strings.Contains(err.Error(), "policy behavior drifted") {
+		t.Fatalf("host input metadata drift error = %v", err)
 	}
 }
 

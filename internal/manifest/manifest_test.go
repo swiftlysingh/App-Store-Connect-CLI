@@ -82,6 +82,31 @@ func TestBuildRealRootPinsFullInventoryShape(t *testing.T) {
 	}
 }
 
+func TestBuildRealRootPinsHostInputDescriptorCounts(t *testing.T) {
+	inventory := manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource())
+	counts := map[string]int{}
+	for _, command := range inventory.Commands {
+		for _, commandFlag := range command.Flags {
+			if commandFlag.Behavior == nil {
+				continue
+			}
+			counts[*commandFlag.Behavior]++
+		}
+	}
+	if got, want := counts["output"], 2745; got != want {
+		t.Fatalf("output descriptor count = %d, want %d", got, want)
+	}
+	if got, want := counts["compatibility_only"], 6; got != want {
+		t.Fatalf("compatibility-only descriptor count = %d, want %d", got, want)
+	}
+	if got, want := counts["output"]+counts["compatibility_only"], 2751; got != want {
+		t.Fatalf("host input descriptor count = %d, want %d", got, want)
+	}
+	if len(counts) != 2 {
+		t.Fatalf("host input behaviors = %#v, want only output and compatibility_only", counts)
+	}
+}
+
 func TestBuildWalksAndSortsEveryCommandDeterministically(t *testing.T) {
 	root := fixtureRoot(t)
 
@@ -233,13 +258,59 @@ func TestBuildRecordsFlagEvidenceAndLeavesUnknownMetadataNull(t *testing.T) {
 			if commandFlag.Deprecated != test.deprecated {
 				t.Fatalf("deprecated = %t, want %t", commandFlag.Deprecated, test.deprecated)
 			}
-			if commandFlag.Required != nil || commandFlag.Enum != nil || commandFlag.Repeatable != nil || commandFlag.Sensitive != nil {
+			if commandFlag.Required != nil || commandFlag.Enum != nil || commandFlag.Repeatable != nil || commandFlag.Sensitive != nil || commandFlag.Behavior != nil {
 				t.Fatalf("unproven metadata = %+v, want null fields", commandFlag)
 			}
 		})
 	}
 	if command.Policy.Status != manifest.ClassificationUnclassified || command.Policy.CredentialType != nil || command.Policy.Executor != nil || command.Policy.RiskLabels != nil {
 		t.Fatalf("policy = %+v, want unclassified null policy", command.Policy)
+	}
+}
+
+func TestBuildRecordsRegisteredHostInputMetadata(t *testing.T) {
+	flags := flag.NewFlagSet("outputs", flag.ContinueOnError)
+	shared.BindOutputFlagsWithAllowed(flags, "output", "json", "Output format", "json", "table")
+	shared.BindDeprecatedStringFlagAlias(flags, "legacy-output", "output")
+
+	canonical := &ffcli.Command{Name: "canonical", FlagSet: flags, Exec: noOp}
+	compatibility := shared.DeprecatedAliasLeafCommand(canonical, "legacy", "asc legacy", "asc canonical", "legacy warning")
+	root := &ffcli.Command{Name: "asc", Subcommands: []*ffcli.Command{canonical, compatibility}}
+	inventory := manifest.Build(root, manifest.LockedSource())
+
+	canonicalOutput := flagByName(t, commandByID(t, inventory, "canonical"), "output")
+	assertOutputDescriptor(t, canonicalOutput, "output")
+
+	canonicalPretty := flagByName(t, commandByID(t, inventory, "canonical"), "pretty")
+	assertPrettyDescriptor(t, canonicalPretty, "output")
+
+	flagAlias := flagByName(t, commandByID(t, inventory, "canonical"), "legacy-output")
+	assertOutputDescriptor(t, flagAlias, "compatibility_only")
+	if got, want := strings.Join(flagAlias.Aliases, ","), "output"; got != want {
+		t.Fatalf("flag alias targets = %q, want %q", got, want)
+	}
+
+	legacyOutput := flagByName(t, commandByID(t, inventory, "legacy"), "output")
+	assertOutputDescriptor(t, legacyOutput, "compatibility_only")
+	if descriptor := legacyOutput.Behavior; descriptor == nil || *descriptor != "compatibility_only" {
+		t.Fatalf("compatibility command output behavior = %v, want compatibility_only", descriptor)
+	}
+}
+
+func TestBuildCheckedRejectsDescriptorGetterTypeDrift(t *testing.T) {
+	flags := flag.NewFlagSet("typed", flag.ContinueOnError)
+	flags.Bool("enabled", false, "Enable")
+	shared.RegisterHostInputDescriptor(flags.Lookup("enabled"), shared.HostInputDescriptor{
+		SemanticType: "string",
+		Required:     boolPointer(false),
+		Enum:         []string{},
+		Behavior:     shared.HostInputOutput,
+	})
+	root := &ffcli.Command{Name: "asc", Subcommands: []*ffcli.Command{{Name: "typed", FlagSet: flags, Exec: noOp}}}
+
+	_, err := manifest.BuildChecked(root, manifest.LockedSource())
+	if err == nil || !strings.Contains(err.Error(), "disagrees with flag.Getter") {
+		t.Fatalf("BuildChecked() error = %v, want getter agreement failure", err)
 	}
 }
 
@@ -348,6 +419,30 @@ func flagByName(t *testing.T, command manifest.Command, name string) manifest.Fl
 	}
 	t.Fatalf("flag %q not found", name)
 	return manifest.Flag{}
+}
+
+func assertOutputDescriptor(t *testing.T, commandFlag manifest.Flag, behavior string) {
+	t.Helper()
+	if commandFlag.SemanticType == nil || *commandFlag.SemanticType != "string" || commandFlag.Required == nil || *commandFlag.Required || commandFlag.Repeatable == nil || *commandFlag.Repeatable || commandFlag.Sensitive == nil || *commandFlag.Sensitive || commandFlag.Behavior == nil || *commandFlag.Behavior != behavior {
+		t.Fatalf("output descriptor = %+v, want behavior %q", commandFlag, behavior)
+	}
+	if got, want := strings.Join(commandFlag.Enum, ","), "json,table"; got != want {
+		t.Fatalf("output enum = %q, want %q", got, want)
+	}
+}
+
+func assertPrettyDescriptor(t *testing.T, commandFlag manifest.Flag, behavior string) {
+	t.Helper()
+	if commandFlag.SemanticType == nil || *commandFlag.SemanticType != "bool" || commandFlag.Required == nil || *commandFlag.Required || commandFlag.Repeatable == nil || *commandFlag.Repeatable || commandFlag.Sensitive == nil || *commandFlag.Sensitive || commandFlag.Behavior == nil || *commandFlag.Behavior != behavior {
+		t.Fatalf("pretty descriptor = %+v, want behavior %q", commandFlag, behavior)
+	}
+	if commandFlag.Enum == nil || len(commandFlag.Enum) != 0 {
+		t.Fatalf("pretty enum = %#v, want explicit open domain", commandFlag.Enum)
+	}
+}
+
+func boolPointer(value bool) *bool {
+	return &value
 }
 
 func noOp(context.Context, []string) error { return nil }

@@ -18,11 +18,12 @@ usage, replacement guidance when present, and a sorted flag list.
 
 Each flag record contains its name, help, default, semantic type when Go's flag
 value exposes one, whether it consumes a value, visibility, and deprecation.
+A compiler-owned registry can add exact input metadata where the binding site
+proves it. The initial slice records shared output selectors and `--pretty`.
 Requiredness, enum membership, repeatability, sensitivity, credentials, risk,
-permissions, executor, and output behavior remain explicitly unclassified when
-the command tree cannot prove them. Later operation descriptors supply those
-facts. No heuristic should silently turn unknown metadata into a security
-classification.
+permissions, executor, and output behavior otherwise remain explicitly
+unclassified. Later operation descriptors supply those facts. No heuristic
+should silently turn unknown metadata into a security classification.
 
 The source lock records release `4.10.0`, upstream commit
 `bdf3f001eb5dfc419f64d70c496c086e2a4d3fcf`, Go `1.26.6`, the reviewed Linux

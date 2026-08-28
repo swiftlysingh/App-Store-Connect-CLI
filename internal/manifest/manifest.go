@@ -24,7 +24,7 @@ const (
 	UpstreamGoVersion                               = "1.26.6"
 	LinuxAMD64SHA256                                = "c0881f21d0bd7ab53465cd08e92b091a0fd44bd1a2d9cc07a13bd5ee06a5f744"
 	LinuxARM64SHA256                                = "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598"
-	CommandManifestSHA256                           = "350fa118539fc8b828d3ba47866d40722239a182777d3e3995d8ca8065b5bc8f"
+	CommandManifestSHA256                           = "cf3f647eb8c07afc1195810d01bcb69e33f2defeed7696ba52cbe36074d35265"
 	ClassificationUnclassified ClassificationStatus = "unclassified"
 )
 
@@ -118,9 +118,9 @@ type Command struct {
 	Policy           Policy     `json:"policy"`
 }
 
-// Flag is the metadata directly exposed by flag.Flag and its value interfaces.
-// Metadata that needs command-specific validation remains null rather than
-// being inferred from a spelling or help prose.
+// Flag combines facts exposed by flag.Flag with compiler-owned descriptors
+// registered at binding time. Metadata without either source remains null
+// rather than being inferred from a spelling or help prose.
 type Flag struct {
 	Name         string   `json:"name"`
 	Aliases      []string `json:"aliases"`
@@ -134,6 +134,7 @@ type Flag struct {
 	Enum         []string `json:"enum"`
 	Repeatable   *bool    `json:"repeatable"`
 	Sensitive    *bool    `json:"sensitive"`
+	Behavior     *string  `json:"behavior"`
 }
 
 // AliasKind records whether source declared a compatibility command as an
@@ -209,8 +210,59 @@ func Build(root *ffcli.Command, source SourceLock) Inventory {
 			// a target that does not exist in this inventory.
 			command.Aliases = []string{strings.TrimSpace(target.path)}
 		}
+		markCompatibilityOnlyFlags(command.Flags)
 	}
 	return inventory
+}
+
+// BuildChecked materializes the same source inventory as Build, but first
+// verifies descriptor types against flag.Getter where a value exposes one.
+// The manifest command uses this compiler gate before it writes a lock.
+func BuildChecked(root *ffcli.Command, source SourceLock) (Inventory, error) {
+	if err := ValidateHostInputDescriptors(root); err != nil {
+		return Inventory{}, err
+	}
+	return Build(root, source), nil
+}
+
+// ValidateHostInputDescriptors checks only compiler-owned metadata registered
+// against concrete flags. It never derives a descriptor from a flag name or
+// usage string. Values without flag.Getter have no runtime type to compare.
+func ValidateHostInputDescriptors(root *ffcli.Command) error {
+	if root == nil {
+		return nil
+	}
+	var problems []string
+	var visit func(*ffcli.Command, []string)
+	visit = func(node *ffcli.Command, path []string) {
+		if node == nil {
+			return
+		}
+		if node.FlagSet != nil {
+			node.FlagSet.VisitAll(func(commandFlag *flag.Flag) {
+				descriptor := shared.HostInputDescriptorFor(commandFlag)
+				if descriptor == nil {
+					return
+				}
+				getterType := semanticType(commandFlag)
+				if getterType != nil && *getterType != descriptor.SemanticType {
+					problems = append(problems, fmt.Sprintf("command %q flag --%s descriptor semantic_type %q disagrees with flag.Getter type %q", commandID(path), commandFlag.Name, descriptor.SemanticType, *getterType))
+				}
+			})
+		}
+		for _, child := range node.Subcommands {
+			if child == nil {
+				continue
+			}
+			visit(child, append(append([]string(nil), path...), strings.TrimSpace(child.Name)))
+		}
+	}
+	visit(root, nil)
+	if len(problems) == 0 {
+		return nil
+	}
+	sort.Strings(problems)
+	return fmt.Errorf("host input descriptor validation failed: %s", strings.Join(problems, "; "))
 }
 
 func buildCommand(node *ffcli.Command, path []string) Command {
@@ -431,7 +483,7 @@ func buildFlags(fs *flag.FlagSet) []Flag {
 		if target, ok := shared.FlagAliasTarget(commandFlag); ok {
 			aliases = []string{target}
 		}
-		flags = append(flags, Flag{
+		commandMetadata := Flag{
 			Name:         commandFlag.Name,
 			Aliases:      aliases,
 			Usage:        commandFlag.Usage,
@@ -440,12 +492,84 @@ func buildFlags(fs *flag.FlagSet) []Flag {
 			TakesValue:   flagTakesValue(commandFlag),
 			Visible:      isVisible,
 			Deprecated:   deprecatedFlag(commandFlag.Usage),
-		})
+		}
+		applyHostInputDescriptor(&commandMetadata, shared.HostInputDescriptorFor(commandFlag))
+		flags = append(flags, commandMetadata)
 	})
+	flagsByName := make(map[string]*Flag, len(flags))
+	for index := range flags {
+		flagsByName[flags[index].Name] = &flags[index]
+	}
+	for index := range flags {
+		commandFlag := &flags[index]
+		if len(commandFlag.Aliases) != 1 {
+			continue
+		}
+		canonical, ok := flagsByName[commandFlag.Aliases[0]]
+		if !ok || canonical.Behavior == nil {
+			continue
+		}
+		inheritCompatibilityDescriptor(commandFlag, canonical)
+	}
 	sort.Slice(flags, func(i, j int) bool {
 		return flags[i].Name < flags[j].Name
 	})
 	return flags
+}
+
+func applyHostInputDescriptor(commandFlag *Flag, descriptor *shared.HostInputDescriptor) {
+	if commandFlag == nil || descriptor == nil {
+		return
+	}
+	semanticType := descriptor.SemanticType
+	commandFlag.SemanticType = &semanticType
+	commandFlag.Required = cloneOptionalBool(descriptor.Required)
+	commandFlag.Enum = append([]string{}, descriptor.Enum...)
+	repeatable := descriptor.Repeatable
+	sensitive := descriptor.Sensitive
+	behavior := string(descriptor.Behavior)
+	commandFlag.Repeatable = &repeatable
+	commandFlag.Sensitive = &sensitive
+	commandFlag.Behavior = &behavior
+}
+
+func inheritCompatibilityDescriptor(destination, canonical *Flag) {
+	if destination == nil || canonical == nil || canonical.Behavior == nil {
+		return
+	}
+	destination.SemanticType = cloneOptionalString(canonical.SemanticType)
+	destination.Required = cloneOptionalBool(canonical.Required)
+	destination.Enum = append([]string{}, canonical.Enum...)
+	destination.Repeatable = cloneOptionalBool(canonical.Repeatable)
+	destination.Sensitive = cloneOptionalBool(canonical.Sensitive)
+	behavior := string(shared.HostInputCompatibilityOnly)
+	destination.Behavior = &behavior
+}
+
+func markCompatibilityOnlyFlags(flags []Flag) {
+	for index := range flags {
+		if flags[index].Behavior == nil {
+			continue
+		}
+		behavior := string(shared.HostInputCompatibilityOnly)
+		flags[index].Behavior = &behavior
+	}
+}
+
+func cloneOptionalString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func cloneOptionalBool(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
 }
 
 func flagTakesValue(commandFlag *flag.Flag) bool {

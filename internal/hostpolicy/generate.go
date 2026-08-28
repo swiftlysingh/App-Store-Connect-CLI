@@ -232,6 +232,11 @@ func buildFlagPolicy(commandID string, commandFlag manifest.Flag) FlagPolicy {
 		Status:     StatusNeedsReview,
 		Default:    commandFlag.Default,
 		TypeSource: "manifest.semantic_type",
+		Required:   cloneBool(commandFlag.Required),
+		Enum:       cloneStrings(commandFlag.Enum),
+		Repeatable: cloneBool(commandFlag.Repeatable),
+		Sensitive:  cloneBool(commandFlag.Sensitive),
+		Behavior:   cloneString(commandFlag.Behavior),
 		Aliases:    []Alias{},
 		Evidence:   []string{"manifest default and flag value metadata"},
 	}
@@ -240,6 +245,9 @@ func buildFlagPolicy(commandID string, commandFlag manifest.Flag) FlagPolicy {
 		policy.Type = cloneStringValue(*commandFlag.SemanticType)
 	} else {
 		policy.Evidence = append(policy.Evidence, "manifest semantic_type=null; custom value semantics require review")
+	}
+	if commandFlag.Behavior != nil {
+		policy.Evidence = append(policy.Evidence, "manifest host input descriptor metadata")
 	}
 	return policy
 }

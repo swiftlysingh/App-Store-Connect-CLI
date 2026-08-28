@@ -152,7 +152,7 @@
     "flag": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["command_id", "name", "classification_status", "type", "type_source", "default", "required", "enum", "repeatable", "sensitive", "aliases", "alias_of", "evidence"],
+      "required": ["command_id", "name", "classification_status", "type", "type_source", "default", "required", "enum", "repeatable", "sensitive", "behavior", "aliases", "alias_of", "evidence"],
       "properties": {
         "command_id": {"type": "string", "minLength": 1},
         "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
@@ -164,6 +164,7 @@
         "enum": {"type": ["array", "null"], "items": {"type": "string"}},
         "repeatable": {"type": ["boolean", "null"]},
         "sensitive": {"type": ["boolean", "null"]},
+        "behavior": {"type": ["string", "null"], "enum": ["provider_input", "server_owned", "output", "pagination", "credential", "artifact", "workspace", "raw_unavailable", "compatibility_only", null]},
         "aliases": {"type": "array", "items": {"$ref": "#/$defs/alias"}},
         "alias_of": {"type": ["string", "null"]},
         "evidence": {"type": "array", "items": {"type": "string", "minLength": 1}}

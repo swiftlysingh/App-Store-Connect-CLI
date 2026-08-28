@@ -285,6 +285,7 @@ func TestCommandSpecReturnsExactSafeFactsWithoutLongHelp(t *testing.T) {
 			t.Fatalf("unsafe flag = %#v", flag)
 		}
 	}
+	assertCommandSpecFlagBehavior(t, output, "output", "output")
 	metadata := toolResult(t, invoke(t, server, testPrincipal, "tools/call", "asc_command_spec", map[string]any{"operation_id": "metadata.validate"}))
 	if metadata.IsError {
 		t.Fatalf("metadata.validate spec error: %s", metadata.text())
@@ -294,10 +295,31 @@ func TestCommandSpecReturnsExactSafeFactsWithoutLongHelp(t *testing.T) {
 	if metadataOutput.Source.OperationID != "metadata.validate" {
 		t.Fatalf("metadata.validate spec = %#v", metadataOutput.Source)
 	}
+	compatibility := toolResult(t, invoke(t, server, testPrincipal, "tools/call", "asc_command_spec", map[string]any{"operation_id": "migrate.metadata.pull"}))
+	if compatibility.IsError {
+		t.Fatalf("migrate.metadata.pull spec error: %s", compatibility.text())
+	}
+	var compatibilityOutput CommandSpecOutput
+	decodeStructured(t, compatibility.StructuredContent, &compatibilityOutput)
+	assertCommandSpecFlagBehavior(t, compatibilityOutput, "output", "compatibility_only")
 	unknown := toolResult(t, invoke(t, server, testPrincipal, "tools/call", "asc_command_spec", map[string]any{"operation_id": "not-a-command"}))
 	if !unknown.IsError || !strings.Contains(unknown.text(), string(codeInvalidInput)) {
 		t.Fatalf("unknown spec = %#v", unknown)
 	}
+}
+
+func assertCommandSpecFlagBehavior(t *testing.T, output CommandSpecOutput, name, want string) {
+	t.Helper()
+	for _, commandFlag := range output.Flags {
+		if commandFlag.Source.Name != name {
+			continue
+		}
+		if commandFlag.Source.Behavior == nil || *commandFlag.Source.Behavior != want || commandFlag.HostedPolicy.Behavior == nil || *commandFlag.HostedPolicy.Behavior != want {
+			t.Fatalf("%s --%s behavior source=%v policy=%v, want %q", output.Source.OperationID, name, commandFlag.Source.Behavior, commandFlag.HostedPolicy.Behavior, want)
+		}
+		return
+	}
+	t.Fatalf("%s does not expose --%s", output.Source.OperationID, name)
 }
 
 func TestEveryCatalogCommandSpecFitsOutputBound(t *testing.T) {

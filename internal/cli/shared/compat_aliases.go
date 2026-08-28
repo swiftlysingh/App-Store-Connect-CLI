@@ -156,6 +156,9 @@ func cloneFlagSet(fs *flag.FlagSet) *flag.FlagSet {
 			if target, ok := FlagAliasTarget(f); ok {
 				registerFlagAlias(copied, target)
 			}
+			if descriptor := HostInputDescriptorFor(f); descriptor != nil {
+				RegisterHostInputDescriptor(copied, *descriptor)
+			}
 			if flagHiddenFromHelp(f) {
 				HideFlagFromHelp(copied)
 			}

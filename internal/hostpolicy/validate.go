@@ -44,6 +44,18 @@ var validExecutors = map[Executor]struct{}{
 	ExecutorMacWorker: {},
 }
 
+var validFlagBehaviors = map[string]struct{}{
+	"provider_input":     {},
+	"server_owned":       {},
+	"output":             {},
+	"pagination":         {},
+	"credential":         {},
+	"artifact":           {},
+	"workspace":          {},
+	"raw_unavailable":    {},
+	"compatibility_only": {},
+}
+
 var validPermissions = map[string]struct{}{
 	"asc:mcp:read":           {},
 	"asc:mcp:write":          {},
@@ -246,6 +258,12 @@ func ValidateAgainstInventory(document Document, inventory manifest.Inventory, i
 		if policy.TypeSource == "manifest.semantic_type" && !sameOptionalString(policy.Type, commandFlag.SemanticType) {
 			issues.add("policy type drifted for flag %q", key)
 		}
+		if !sameOptionalString(policy.Behavior, commandFlag.Behavior) {
+			issues.add("policy behavior drifted for flag %q", key)
+		}
+		if policy.Status != StatusReviewed && (!sameOptional(policy.Required, commandFlag.Required) || !slices.Equal(policy.Enum, commandFlag.Enum) || !sameOptional(policy.Repeatable, commandFlag.Repeatable) || !sameOptional(policy.Sensitive, commandFlag.Sensitive)) {
+			issues.add("policy host input metadata drifted for flag %q", key)
+		}
 		expectedAliases, expectedAliasOf := sourceFlagAliases(commandFlag)
 		if !sameAliases(policy.Aliases, expectedAliases) || !sameOptionalString(policy.AliasOf, expectedAliasOf) {
 			issues.add("policy aliases drifted for flag %q", key)
@@ -439,6 +457,11 @@ func validateFlag(issues *ValidationError, commandFlag FlagPolicy) {
 	}
 	if len(commandFlag.Evidence) == 0 {
 		issues.add("flag %q has no evidence", flagKey(commandFlag.CommandID, commandFlag.Name))
+	}
+	if commandFlag.Behavior != nil {
+		if _, ok := validFlagBehaviors[*commandFlag.Behavior]; !ok {
+			issues.add("flag %q has invalid behavior %q", flagKey(commandFlag.CommandID, commandFlag.Name), *commandFlag.Behavior)
+		}
 	}
 	if commandFlag.Status == StatusReviewed {
 		if commandFlag.Type == nil || strings.TrimSpace(*commandFlag.Type) == "" {

@@ -48,6 +48,27 @@ func TestBuildCatalogLocksAllCommandsAndFlags(t *testing.T) {
 	}
 }
 
+func TestBuildCatalogProjectsHostInputBehavior(t *testing.T) {
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		return data
+	}
+	data, err := buildCatalog(read(defaultManifestPath), read(defaultPolicyPath), read(defaultOverlayPath))
+	if err != nil {
+		t.Fatalf("buildCatalog() error = %v", err)
+	}
+	var catalog catalogFile
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		t.Fatalf("decode generated catalog: %v", err)
+	}
+	assertCatalogFlagBehavior(t, catalog, "apps.list", "output", "output")
+	assertCatalogFlagBehavior(t, catalog, "migrate.metadata.pull", "output", "compatibility_only")
+}
+
 func TestCompressCatalogIsDeterministic(t *testing.T) {
 	first, err := compressCatalog([]byte(`{"schema_version":1}`))
 	if err != nil {
@@ -120,6 +141,7 @@ func TestCatalogGeneratorCoversEverySourceField(t *testing.T) {
 		"enum":          "projected into hosted policy",
 		"repeatable":    "projected into hosted policy",
 		"sensitive":     "projected into hosted policy",
+		"behavior":      "projected into the source record and hosted policy",
 	})
 	assertJSONFieldCoverage(t, reflect.TypeOf(manifest.Policy{}), map[string]string{
 		"status":                 "intentionally omitted; hosted policy is authoritative",
@@ -187,6 +209,7 @@ func TestCatalogGeneratorCoversEverySourceField(t *testing.T) {
 		"enum":                  "projected into hosted policy",
 		"repeatable":            "projected into hosted policy",
 		"sensitive":             "projected into hosted policy",
+		"behavior":              "projected into hosted policy",
 		"aliases":               "projected into hosted policy",
 		"alias_of":              "projected into hosted policy",
 		"evidence":              "projected into hosted policy",
@@ -268,4 +291,23 @@ func jsonFieldSet(source reflect.Type) map[string]struct{} {
 		}
 	}
 	return fields
+}
+
+func assertCatalogFlagBehavior(t *testing.T, catalog catalogFile, operationID, name, want string) {
+	t.Helper()
+	for _, command := range catalog.Commands {
+		if command.OperationID != operationID {
+			continue
+		}
+		for _, commandFlag := range command.Flags {
+			if commandFlag.Name != name {
+				continue
+			}
+			if commandFlag.Behavior == nil || *commandFlag.Behavior != want || commandFlag.Policy.Behavior == nil || *commandFlag.Policy.Behavior != want {
+				t.Fatalf("%s --%s behavior source=%v policy=%v, want %q", operationID, name, commandFlag.Behavior, commandFlag.Policy.Behavior, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("catalog does not contain %s --%s", operationID, name)
 }

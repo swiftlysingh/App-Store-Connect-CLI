@@ -141,6 +141,7 @@ type CatalogFlagSource struct {
 	TakesValue   bool     `json:"takes_value"`
 	Visible      bool     `json:"visible"`
 	Deprecated   bool     `json:"deprecated"`
+	Behavior     *string  `json:"behavior"`
 }
 
 // CatalogFlagPolicy exposes exact review fields for one command flag.
@@ -153,6 +154,7 @@ type CatalogFlagPolicy struct {
 	Enum       []string       `json:"enum"`
 	Repeatable *bool          `json:"repeatable"`
 	Sensitive  *bool          `json:"sensitive"`
+	Behavior   *string        `json:"behavior"`
 	Aliases    []CatalogAlias `json:"aliases"`
 	AliasOf    *string        `json:"alias_of"`
 	Evidence   []string       `json:"evidence"`
@@ -252,6 +254,7 @@ type catalogFlagRecord struct {
 	TakesValue   bool              `json:"takes_value"`
 	Visible      bool              `json:"visible"`
 	Deprecated   bool              `json:"deprecated"`
+	Behavior     *string           `json:"behavior"`
 	Policy       CatalogFlagPolicy `json:"policy"`
 }
 
@@ -374,7 +377,7 @@ func validateCatalogCommand(command *catalogCommandRecord) error {
 }
 
 func validCatalogFlag(commandFlag catalogFlagRecord) bool {
-	if !validCatalogFlagName(commandFlag.Name) || !validCatalogStrings(commandFlag.Aliases, maxCatalogListItems, 128, validCatalogFlagName) || !validCatalogText(commandFlag.Usage, maxCatalogSourceText) || !validCatalogText(commandFlag.Default, maxCatalogSourceText) || !validCatalogOptionalText(commandFlag.SemanticType, maxCatalogPolicyText) {
+	if !validCatalogFlagName(commandFlag.Name) || !validCatalogStrings(commandFlag.Aliases, maxCatalogListItems, 128, validCatalogFlagName) || !validCatalogText(commandFlag.Usage, maxCatalogSourceText) || !validCatalogText(commandFlag.Default, maxCatalogSourceText) || !validCatalogOptionalText(commandFlag.SemanticType, maxCatalogPolicyText) || !validCatalogOptionalBehavior(commandFlag.Behavior) {
 		return false
 	}
 	return validateCatalogFlagPolicy(commandFlag.Policy) == nil
@@ -394,7 +397,7 @@ func validateCatalogCommandPolicy(policy CatalogCommandPolicy) error {
 }
 
 func validateCatalogFlagPolicy(policy CatalogFlagPolicy) error {
-	if !slices.Contains([]string{"reviewed", "needs_review", "unclassified"}, policy.Status) || !validCatalogOptionalText(policy.Type, maxCatalogPolicyText) || !validCatalogText(policy.TypeSource, maxCatalogPolicyText) || !validCatalogText(policy.Default, maxCatalogSourceText) || !validCatalogStrings(policy.Enum, maxCatalogListItems, maxCatalogSourceText, func(value string) bool { return validCatalogText(value, maxCatalogSourceText) }) || !validCatalogAliases(policy.Aliases) || !validCatalogOptionalIdentifier(policy.AliasOf) || !validCatalogStrings(policy.Evidence, maxCatalogListItems, maxCatalogEvidenceText, func(value string) bool { return validCatalogText(value, maxCatalogEvidenceText) }) {
+	if !slices.Contains([]string{"reviewed", "needs_review", "unclassified"}, policy.Status) || !validCatalogOptionalText(policy.Type, maxCatalogPolicyText) || !validCatalogText(policy.TypeSource, maxCatalogPolicyText) || !validCatalogText(policy.Default, maxCatalogSourceText) || !validCatalogStrings(policy.Enum, maxCatalogListItems, maxCatalogSourceText, func(value string) bool { return validCatalogText(value, maxCatalogSourceText) }) || !validCatalogOptionalBehavior(policy.Behavior) || !validCatalogAliases(policy.Aliases) || !validCatalogOptionalIdentifier(policy.AliasOf) || !validCatalogStrings(policy.Evidence, maxCatalogListItems, maxCatalogEvidenceText, func(value string) bool { return validCatalogText(value, maxCatalogEvidenceText) }) {
 		return fmt.Errorf("invalid flag policy text")
 	}
 	return nil
@@ -430,6 +433,13 @@ func validCatalogOptionalIdentifier(value *string) bool {
 
 func validCatalogOptionalText(value *string, maxLength int) bool {
 	return value == nil || validCatalogText(*value, maxLength)
+}
+
+func validCatalogOptionalBehavior(value *string) bool {
+	if value == nil {
+		return true
+	}
+	return slices.Contains([]string{"provider_input", "server_owned", "output", "pagination", "credential", "artifact", "workspace", "raw_unavailable", "compatibility_only"}, *value)
 }
 
 func validCatalogText(value string, maxLength int) bool {
@@ -577,7 +587,7 @@ func (s *server) commandSpec(ctx context.Context, _ *mcp.CallToolRequest, input 
 		}
 		for _, commandFlag := range command.Flags {
 			output.Flags = append(output.Flags, CatalogFlagSpec{
-				Source:       CatalogFlagSource{Name: commandFlag.Name, Aliases: append([]string{}, commandFlag.Aliases...), Usage: commandFlag.Usage, Default: commandFlag.Default, SemanticType: cloneString(commandFlag.SemanticType), TakesValue: commandFlag.TakesValue, Visible: commandFlag.Visible, Deprecated: commandFlag.Deprecated},
+				Source:       CatalogFlagSource{Name: commandFlag.Name, Aliases: append([]string{}, commandFlag.Aliases...), Usage: commandFlag.Usage, Default: commandFlag.Default, SemanticType: cloneString(commandFlag.SemanticType), TakesValue: commandFlag.TakesValue, Visible: commandFlag.Visible, Deprecated: commandFlag.Deprecated, Behavior: cloneString(commandFlag.Behavior)},
 				HostedPolicy: commandFlag.Policy,
 			})
 		}
