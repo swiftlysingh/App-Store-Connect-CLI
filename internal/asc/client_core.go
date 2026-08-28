@@ -347,6 +347,21 @@ type RetryOptions struct {
 	MaxDelay   time.Duration // Maximum delay cap
 }
 
+type retriesDisabledContextKey struct{}
+
+// WithRetriesDisabled marks one request context as fail-fast. It is intended
+// for fixed validation probes, where one provider request is the full contract.
+func WithRetriesDisabled(ctx context.Context) context.Context {
+	return context.WithValue(ctx, retriesDisabledContextKey{}, struct{}{})
+}
+
+func retryOptionsForContext(ctx context.Context) RetryOptions {
+	if _, disabled := ctx.Value(retriesDisabledContextKey{}).(struct{}); disabled {
+		return RetryOptions{MaxRetries: 0}
+	}
+	return ResolveRetryOptions()
+}
+
 // ResolveRetryOptions returns retry options, optionally overridden by config/env.
 func ResolveRetryOptions() RetryOptions {
 	opts := RetryOptions{
@@ -678,17 +693,38 @@ func NewClientFromPEMWithTimeout(keyID, issuerID, privateKeyPEM string, timeout 
 	return newClientFromPEMWithHTTPClient(keyID, issuerID, privateKeyPEM, newDefaultHTTPClient(timeout))
 }
 
+// NewClientFromPEMWithHTTPClient creates an in-memory PEM client using the
+// provided HTTP client. If httpClient is nil, a default client is used.
+func NewClientFromPEMWithHTTPClient(keyID, issuerID, privateKeyPEM string, httpClient *http.Client) (*Client, error) {
+	if httpClient == nil {
+		httpClient = newDefaultHTTPClient(ResolveTimeout())
+	}
+	return newClientFromPEMWithHTTPClient(keyID, issuerID, privateKeyPEM, httpClient)
+}
+
 // NewClientFromPEMWithTimeoutAndResponseBodyLimits creates an in-memory PEM
 // client with explicit bounds for successful and error response bodies.
 // Existing constructors leave provider response body reads unbounded.
 func NewClientFromPEMWithTimeoutAndResponseBodyLimits(keyID, issuerID, privateKeyPEM string, timeout time.Duration, maxResponseBodyBytes, maxErrorResponseBodyBytes int64) (*Client, error) {
+	return newClientFromPEMWithTimeoutAndResponseBodyLimits(keyID, issuerID, []byte(privateKeyPEM), timeout, maxResponseBodyBytes, maxErrorResponseBodyBytes)
+}
+
+// NewClientFromPEMBytesWithTimeoutAndResponseBodyLimits creates an in-memory
+// PEM client from bytes with explicit bounds for successful and error response
+// bodies. The caller retains ownership of privateKeyPEM and should clear it
+// after this function returns.
+func NewClientFromPEMBytesWithTimeoutAndResponseBodyLimits(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration, maxResponseBodyBytes, maxErrorResponseBodyBytes int64) (*Client, error) {
+	return newClientFromPEMWithTimeoutAndResponseBodyLimits(keyID, issuerID, privateKeyPEM, timeout, maxResponseBodyBytes, maxErrorResponseBodyBytes)
+}
+
+func newClientFromPEMWithTimeoutAndResponseBodyLimits(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration, maxResponseBodyBytes, maxErrorResponseBodyBytes int64) (*Client, error) {
 	if maxResponseBodyBytes <= 0 {
 		return nil, fmt.Errorf("maximum response body size must be greater than zero")
 	}
 	if maxErrorResponseBodyBytes <= 0 {
 		return nil, fmt.Errorf("maximum error response body size must be greater than zero")
 	}
-	client, err := newClientFromPEMWithHTTPClient(keyID, issuerID, privateKeyPEM, newDefaultHTTPClient(timeout))
+	client, err := newClientFromPEMBytesWithHTTPClient(keyID, issuerID, privateKeyPEM, newDefaultHTTPClient(timeout))
 	if err != nil {
 		return nil, err
 	}
@@ -732,7 +768,11 @@ func newClientWithHTTPClient(keyID, issuerID, privateKeyPath string, httpClient 
 }
 
 func newClientFromPEMWithHTTPClient(keyID, issuerID, privateKeyPEM string, httpClient *http.Client) (*Client, error) {
-	key, err := auth.LoadPrivateKeyFromPEM([]byte(privateKeyPEM))
+	return newClientFromPEMBytesWithHTTPClient(keyID, issuerID, []byte(privateKeyPEM), httpClient)
+}
+
+func newClientFromPEMBytesWithHTTPClient(keyID, issuerID string, privateKeyPEM []byte, httpClient *http.Client) (*Client, error) {
+	key, err := auth.LoadPrivateKeyFromPEM(privateKeyPEM)
 	if err != nil {
 		return nil, fmt.Errorf("invalid private key: %w", err)
 	}

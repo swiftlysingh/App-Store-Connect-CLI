@@ -68,6 +68,30 @@ func TestResourcePathBuildsExactSegmentForNormalIdentifiers(t *testing.T) {
 	}
 }
 
+func TestValidateStableIdentifierRejectsNonCanonicalValues(t *testing.T) {
+	for _, id := range []string{
+		"",
+		"app 1",
+		"app\n1",
+		"app?cursor=next",
+		"app/one",
+		"app,one",
+		"app%20one",
+		"äpp",
+		strings.Repeat("a", MaxStableIdentifierLength+1),
+	} {
+		if _, err := ValidateStableIdentifier(id); err == nil {
+			t.Fatalf("ValidateStableIdentifier(%q) error = nil", id)
+		}
+	}
+	for _, id := range []string{"123456789", "KEY_123-abc.def", "a"} {
+		got, err := ValidateStableIdentifier(id)
+		if err != nil || got != id {
+			t.Fatalf("ValidateStableIdentifier(%q) = (%q, %v)", id, got, err)
+		}
+	}
+}
+
 func TestResourcePathRejectsTemplateArityMismatch(t *testing.T) {
 	if _, err := resourcePath("/v1/apps/%s/builds/%s", "app-1"); err == nil {
 		t.Fatal("resourcePath() = nil error, want arity mismatch error")

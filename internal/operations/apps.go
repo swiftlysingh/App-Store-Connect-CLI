@@ -79,6 +79,7 @@ type AppsClient interface {
 
 // ListAppsInput is the typed input for apps.list.
 type ListAppsInput struct {
+	IDs                     []string
 	BundleIDs               []string
 	Names                   []string
 	SKUs                    []string
@@ -175,6 +176,9 @@ func validateListAppsInput(input ListAppsInput) (ListAppsInput, error) {
 	}
 
 	var err error
+	if input.IDs, err = normalizeStableIdentifiers(input.IDs); err != nil {
+		return input, err
+	}
 	if input.BundleIDs, err = normalizeValues("bundle_ids", input.BundleIDs, nil); err != nil {
 		return input, err
 	}
@@ -209,6 +213,7 @@ func validateListAppsInput(input ListAppsInput) (ListAppsInput, error) {
 			field string
 			set   bool
 		}{
+			{"ids", len(input.IDs) > 0},
 			{"bundle_ids", len(input.BundleIDs) > 0},
 			{"names", len(input.Names) > 0},
 			{"skus", len(input.SKUs) > 0},
@@ -228,6 +233,21 @@ func validateListAppsInput(input ListAppsInput) (ListAppsInput, error) {
 	return input, nil
 }
 
+func normalizeStableIdentifiers(values []string) ([]string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	normalized := make([]string, len(values))
+	for index, value := range values {
+		stable, err := asc.ValidateStableIdentifier(value)
+		if err != nil {
+			return nil, fmt.Errorf("ids must contain stable identifiers")
+		}
+		normalized[index] = stable
+	}
+	return normalized, nil
+}
+
 func validateViewAppInput(input ViewAppInput) (ViewAppInput, error) {
 	input.ID = strings.TrimSpace(input.ID)
 	if input.ID == "" {
@@ -237,6 +257,10 @@ func validateViewAppInput(input ViewAppInput) (ViewAppInput, error) {
 	input.ID, err = asc.ValidateResourcePathSegment(input.ID)
 	if err != nil {
 		return input, fmt.Errorf("id: %w", err)
+	}
+	input.ID, err = asc.ValidateStableIdentifier(input.ID)
+	if err != nil {
+		return input, fmt.Errorf("id must be a stable identifier")
 	}
 	if input.AppInfoFields, err = normalizeValues("app_info_fields", input.AppInfoFields, appInfoFieldValues); err != nil {
 		return input, err
@@ -283,6 +307,7 @@ func ValidateAppsNextURL(nextURL string) error {
 
 func listAppsOptions(input ListAppsInput) []asc.AppsOption {
 	opts := []asc.AppsOption{
+		asc.WithAppsIDs(input.IDs),
 		asc.WithAppsBundleIDs(input.BundleIDs),
 		asc.WithAppsNames(input.Names),
 		asc.WithAppsSKUs(input.SKUs),

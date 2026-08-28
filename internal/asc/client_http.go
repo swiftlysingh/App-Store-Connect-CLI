@@ -116,7 +116,7 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([
 	}
 
 	if shouldRetryMethod(method) {
-		retryOpts := ResolveRetryOptions()
+		retryOpts := retryOptionsForContext(ctx)
 		return WithRetry(ctx, func() ([]byte, error) {
 			return request(ctx)
 		}, retryOpts)
@@ -144,7 +144,7 @@ func (c *Client) doIdempotentMutation(ctx context.Context, method, path string, 
 	if !shouldLimitMutatingMethod(method) {
 		return WithRetry(ctx, func() ([]byte, error) {
 			return request(ctx)
-		}, ResolveRetryOptions())
+		}, retryOptionsForContext(ctx))
 	}
 	return c.doMutation(ctx, request, IsRetryable)
 }
@@ -155,7 +155,7 @@ func (c *Client) doIdempotentMutation(ctx context.Context, method, path string, 
 func (c *Client) doMutation(ctx context.Context, request func(context.Context) ([]byte, error), shouldRetry func(error) bool) ([]byte, error) {
 	return withRetry(ctx, func() ([]byte, error) {
 		return c.doWithMutatingRequestLimiter(ctx, request)
-	}, ResolveRetryOptions(), shouldRetry)
+	}, retryOptionsForContext(ctx), shouldRetry)
 }
 
 // replayableRequest buffers the request body so every attempt sends the

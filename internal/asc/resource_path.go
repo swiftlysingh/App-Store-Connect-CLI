@@ -13,6 +13,30 @@ import (
 // pre-encoded sequence, and "\" is normalized inconsistently across platforms.
 const reservedPathSegmentCharacters = `/?#%\`
 
+// MaxStableIdentifierLength bounds the credential and app identifiers accepted
+// at the hosted MCP boundary.
+const MaxStableIdentifierLength = 128
+
+// ValidateStableIdentifier accepts the deliberately narrow identifier form
+// used for App Store Connect resource IDs and API credential identifiers. It
+// does not trim: callers must reject a non-canonical value instead of changing
+// the identifier they audit or send to Apple.
+func ValidateStableIdentifier(value string) (string, error) {
+	if value == "" || len(value) > MaxStableIdentifierLength {
+		return "", errors.New("stable identifier is invalid")
+	}
+	for index := range value {
+		character := value[index]
+		if (character < 'a' || character > 'z') &&
+			(character < 'A' || character > 'Z') &&
+			(character < '0' || character > '9') &&
+			character != '_' && character != '-' && character != '.' {
+			return "", errors.New("stable identifier is invalid")
+		}
+	}
+	return value, nil
+}
+
 // ValidateResourcePathSegment trims an identifier and confirms it occupies
 // exactly one path segment.
 //

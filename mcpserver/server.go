@@ -25,12 +25,34 @@ const (
 	maxRequestTimeout    = 2 * time.Minute
 	maxFilterValues      = 50
 	maxFilterLength      = 255
-	maxAppIDLength       = 128
+	maxAppIDLength       = asc.MaxStableIdentifierLength
 	maxCursorLength      = maxCursorSize
 	maxAppsResponseItems = 200
 
 	maxMCPProviderResponseBodyBytes      = 8 << 20
 	maxMCPProviderErrorResponseBodyBytes = 64 << 10
+)
+
+type operationDescriptor struct {
+	id             string
+	credentialKind CredentialKind
+	operationClass OperationClass
+	appScoped      bool
+}
+
+var (
+	appsListDescriptor = operationDescriptor{
+		id:             appsListOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	appsViewDescriptor = operationDescriptor{
+		id:             appsViewOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
 )
 
 var (
@@ -56,7 +78,12 @@ func WithPrincipal(ctx context.Context, principal Principal) context.Context {
 }
 
 // CredentialLease makes one short-lived ASC credential available for an operation.
+// ProfileID must be a non-empty printable ASCII opaque identifier no longer
+// than 128 bytes; it is used only for audit and usage attribution.
 type CredentialLease interface {
+	ProfileID() string
+	Kind() CredentialKind
+	AppScope() AppScope
 	KeyID() string
 	IssuerID() string
 	PrivateKeyPEM() []byte
@@ -65,9 +92,11 @@ type CredentialLease interface {
 
 // CredentialRequest describes the credential required for one operation.
 type CredentialRequest struct {
-	Principal Principal
-	Operation string
-	AppID     string
+	Principal      Principal
+	Operation      string
+	AppID          string
+	CredentialKind CredentialKind
+	OperationClass OperationClass
 }
 
 // CredentialResolver resolves an operation-scoped ASC credential lease.
@@ -89,13 +118,14 @@ type Authorizer interface {
 
 // AuditEvent contains only the identifiers and outcome required for audit.
 type AuditEvent struct {
-	Subject      string
-	Organization string
-	Operation    string
-	AppID        string
-	Outcome      string
-	Code         string
-	Duration     time.Duration
+	Subject             string
+	Organization        string
+	Operation           string
+	AppID               string
+	CredentialProfileID string
+	Outcome             string
+	Code                string
+	Duration            time.Duration
 }
 
 // AuditSink persists a sanitized operation outcome.
@@ -303,7 +333,7 @@ func (s *server) listApps(ctx context.Context, _ *mcp.CallToolRequest, input Lis
 	var operationInput operations.ListAppsInput
 	var output ListAppsOutput
 	var principal Principal
-	err := s.execute(ctx, appsListOperation, "", func(authenticated Principal) *safeError {
+	err := s.execute(ctx, appsListDescriptor, "", func(authenticated Principal) *safeError {
 		principal = authenticated
 		if err := validateListAppsInput(input); err != nil {
 			return newSafeError(codeInvalidInput)
@@ -327,7 +357,16 @@ func (s *server) listApps(ctx context.Context, _ *mcp.CallToolRequest, input Lis
 			NextURL:                nextURL,
 		}
 		return nil
-	}, func(ctx context.Context, client operations.AppsClient) *safeError {
+	}, func(ctx context.Context, client operations.AppsClient, scope AppScope) *safeError {
+		if !scope.AllowAllApps() {
+			if operationInput.NextURL != "" {
+				if !scope.allowsNextURL(operationInput.NextURL) {
+					return newSafeError(codePermissionDenied)
+				}
+			} else {
+				operationInput.IDs = scope.AppIDs()
+			}
+		}
 		tracked := &trackedAppsClient{AppsClient: client}
 		response, err := operations.ListApps(ctx, tracked, operationInput)
 		if err != nil {
@@ -342,9 +381,16 @@ func (s *server) listApps(ctx context.Context, _ *mcp.CallToolRequest, input Lis
 		if len(response.Data) > maxAppsResponseItems {
 			return newSafeError(codeProviderFailed)
 		}
-		output = ListAppsOutput{Apps: publicApps(response.Data)}
+		resources := response.Data
+		if !scope.AllowAllApps() {
+			resources = scopedApps(scope, resources)
+		}
+		output = ListAppsOutput{Apps: publicApps(resources)}
 		if response.Links.Next != "" {
 			if err := operations.ValidateAppsNextURL(response.Links.Next); err != nil {
+				return newSafeError(codeProviderFailed)
+			}
+			if !scope.AllowAllApps() && !scope.allowsNextURL(response.Links.Next) {
 				return newSafeError(codeProviderFailed)
 			}
 			cursor, err := s.cursors.seal(principal, appsListOperation, response.Links.Next)
@@ -364,14 +410,18 @@ func (s *server) listApps(ctx context.Context, _ *mcp.CallToolRequest, input Lis
 func (s *server) viewApp(ctx context.Context, _ *mcp.CallToolRequest, input ViewAppInput) (*mcp.CallToolResult, ViewAppOutput, error) {
 	var operationInput operations.ViewAppInput
 	var output ViewAppOutput
-	err := s.execute(ctx, appsViewOperation, strings.TrimSpace(input.ID), func(Principal) *safeError {
-		id := strings.TrimSpace(input.ID)
-		if id == "" || len(id) > maxAppIDLength {
+	appID := input.ID
+	if _, err := asc.ValidateStableIdentifier(appID); err != nil {
+		appID = ""
+	}
+	err := s.execute(ctx, appsViewDescriptor, appID, func(Principal) *safeError {
+		id, err := asc.ValidateStableIdentifier(input.ID)
+		if err != nil {
 			return newSafeError(codeInvalidInput)
 		}
 		operationInput = operations.ViewAppInput{ID: id}
 		return nil
-	}, func(ctx context.Context, client operations.AppsClient) *safeError {
+	}, func(ctx context.Context, client operations.AppsClient, scope AppScope) *safeError {
 		tracked := &trackedAppsClient{AppsClient: client}
 		response, err := operations.ViewApp(ctx, tracked, operationInput)
 		if err != nil {
@@ -383,6 +433,9 @@ func (s *server) viewApp(ctx context.Context, _ *mcp.CallToolRequest, input View
 		if response == nil {
 			return newSafeError(codeProviderFailed)
 		}
+		if response.Data.ID != operationInput.ID || !scope.Allows(response.Data.ID) {
+			return newSafeError(codeProviderFailed)
+		}
 		output = ViewAppOutput{App: publicApp(response.Data)}
 		return nil
 	})
@@ -392,12 +445,13 @@ func (s *server) viewApp(ctx context.Context, _ *mcp.CallToolRequest, input View
 	return &mcp.CallToolResult{Meta: mcp.Meta{"external_untrusted": true}}, output, nil
 }
 
-func (s *server) execute(ctx context.Context, operation, appID string, validate func(Principal) *safeError, call func(context.Context, operations.AppsClient) *safeError) *safeError {
+func (s *server) execute(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.AppsClient, AppScope) *safeError) *safeError {
 	principal, ok := principalFromContext(ctx)
 	if !ok {
 		return newSafeError(codeUnauthenticated)
 	}
 	started := s.clock()
+	credentialProfileID := ""
 	finish := func(operationErr *safeError) *safeError {
 		outcome, code := "success", "ok"
 		if operationErr != nil {
@@ -410,13 +464,14 @@ func (s *server) execute(ctx context.Context, operation, appID string, validate 
 		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.requestTimeout)
 		defer cancel()
 		if err := s.audit.Record(auditCtx, AuditEvent{
-			Subject:      principal.Subject,
-			Organization: principal.Organization,
-			Operation:    operation,
-			AppID:        appID,
-			Outcome:      outcome,
-			Code:         code,
-			Duration:     duration,
+			Subject:             principal.Subject,
+			Organization:        principal.Organization,
+			Operation:           operation.id,
+			AppID:               appID,
+			CredentialProfileID: credentialProfileID,
+			Outcome:             outcome,
+			Code:                code,
+			Duration:            duration,
 		}); err != nil && operationErr == nil {
 			return newSafeError(codeAuditUnavailable)
 		}
@@ -424,7 +479,7 @@ func (s *server) execute(ctx context.Context, operation, appID string, validate 
 	}
 	if err := s.authorizer.Authorize(ctx, AuthorizationRequest{
 		Principal: principal,
-		Operation: operation,
+		Operation: operation.id,
 		AppID:     appID,
 	}); err != nil {
 		return finish(newSafeError(codePermissionDenied))
@@ -433,9 +488,11 @@ func (s *server) execute(ctx context.Context, operation, appID string, validate 
 		return finish(operationErr)
 	}
 	lease, err := s.credentials.Resolve(ctx, CredentialRequest{
-		Principal: principal,
-		Operation: operation,
-		AppID:     appID,
+		Principal:      principal,
+		Operation:      operation.id,
+		AppID:          appID,
+		CredentialKind: operation.credentialKind,
+		OperationClass: operation.operationClass,
 	})
 	if err != nil || isNil(lease) {
 		if !isNil(lease) {
@@ -461,18 +518,30 @@ func (s *server) execute(ctx context.Context, operation, appID string, validate 
 	// the credential or PEM bytes.
 	defer func() { _ = cleanup() }()
 
-	keyID := strings.TrimSpace(lease.KeyID())
-	issuerID := strings.TrimSpace(lease.IssuerID())
-	privateKeyPEM = lease.PrivateKeyPEM()
 	operationErr := (*safeError)(nil)
-	if keyID == "" || issuerID == "" || len(privateKeyPEM) == 0 {
+	resolvedProfileID := lease.ProfileID()
+	if validCredentialProfileID(resolvedProfileID) {
+		credentialProfileID = resolvedProfileID
+	}
+	credentialKind := lease.Kind()
+	scope := lease.AppScope()
+	if !validCredentialProfileID(resolvedProfileID) || credentialKind != operation.credentialKind {
 		operationErr = newSafeError(codeCredentialInvalid)
+	} else if operation.appScoped && ((appID != "" && !scope.Allows(appID)) || (appID == "" && !scope.AllowAllApps() && !scope.hasExplicitApps())) {
+		operationErr = newSafeError(codePermissionDenied)
 	} else {
-		client, err := s.clientFactory(keyID, issuerID, privateKeyPEM, s.requestTimeout)
-		if err != nil || isNil(client) {
+		keyID, keyIDErr := asc.ValidateStableIdentifier(lease.KeyID())
+		issuerID, issuerIDErr := asc.ValidateStableIdentifier(lease.IssuerID())
+		privateKeyPEM = lease.PrivateKeyPEM()
+		if keyIDErr != nil || issuerIDErr != nil || len(privateKeyPEM) == 0 {
 			operationErr = newSafeError(codeCredentialInvalid)
 		} else {
-			operationErr = call(ctx, client)
+			client, err := s.clientFactory(keyID, issuerID, privateKeyPEM, s.requestTimeout)
+			if err != nil || isNil(client) {
+				operationErr = newSafeError(codeCredentialInvalid)
+			} else {
+				operationErr = call(ctx, client, scope)
+			}
 		}
 	}
 	if err := cleanup(); err != nil && operationErr == nil {
@@ -482,10 +551,10 @@ func (s *server) execute(ctx context.Context, operation, appID string, validate 
 }
 
 func newAppsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.AppsClient, error) {
-	return asc.NewClientFromPEMWithTimeoutAndResponseBodyLimits(
+	return asc.NewClientFromPEMBytesWithTimeoutAndResponseBodyLimits(
 		keyID,
 		issuerID,
-		string(privateKeyPEM),
+		privateKeyPEM,
 		timeout,
 		maxMCPProviderResponseBodyBytes,
 		maxMCPProviderErrorResponseBodyBytes,
@@ -513,6 +582,16 @@ func publicApps(resources []asc.Resource[asc.AppAttributes]) []App {
 		apps[index] = publicApp(resource)
 	}
 	return apps
+}
+
+func scopedApps(scope AppScope, resources []asc.Resource[asc.AppAttributes]) []asc.Resource[asc.AppAttributes] {
+	filtered := make([]asc.Resource[asc.AppAttributes], 0, len(resources))
+	for _, resource := range resources {
+		if scope.Allows(resource.ID) {
+			filtered = append(filtered, resource)
+		}
+	}
+	return filtered
 }
 
 func publicApp(resource asc.Resource[asc.AppAttributes]) App {

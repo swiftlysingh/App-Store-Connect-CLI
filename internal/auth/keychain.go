@@ -346,6 +346,7 @@ func LoadPrivateKeyFromPEM(data []byte) (*ecdsa.PrivateKey, error) {
 	if block == nil {
 		return nil, newPrivateKeyError(PrivateKeyInvalidFormat, errors.New("invalid PEM data"))
 	}
+	defer clear(block.Bytes)
 
 	// Try PKCS8 first.
 	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)

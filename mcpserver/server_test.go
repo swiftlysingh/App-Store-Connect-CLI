@@ -430,10 +430,10 @@ func TestCredentialLeaseCleanupSurvivesPanic(t *testing.T) {
 		defer func() { recovered = recover() }()
 		_ = server.execute(
 			WithPrincipal(context.Background(), testPrincipal),
-			appsListOperation,
+			appsListDescriptor,
 			"",
 			func(Principal) *safeError { return nil },
-			func(context.Context, operations.AppsClient) *safeError { panic(panicValue) },
+			func(context.Context, operations.AppsClient, AppScope) *safeError { panic(panicValue) },
 		)
 	}()
 
@@ -624,18 +624,31 @@ func (r *fakeResolver) callCount() int {
 }
 
 type fakeLease struct {
-	mu       sync.Mutex
-	keyID    string
-	issuerID string
-	pem      []byte
-	closeErr error
-	closes   int
+	mu        sync.Mutex
+	profileID string
+	kind      CredentialKind
+	scope     AppScope
+	keyID     string
+	issuerID  string
+	pem       []byte
+	closeErr  error
+	closes    int
 }
 
 func newFakeLease() *fakeLease {
-	return &fakeLease{keyID: "KEY", issuerID: "ISSUER", pem: []byte("PRIVATE_KEY_CANARY")}
+	return &fakeLease{
+		profileID: "profile_123",
+		kind:      CredentialKindASCAPI,
+		scope:     AppScope{allowAllApps: true},
+		keyID:     "KEY",
+		issuerID:  "ISSUER",
+		pem:       []byte("PRIVATE_KEY_CANARY"),
+	}
 }
 
+func (l *fakeLease) ProfileID() string     { return l.profileID }
+func (l *fakeLease) Kind() CredentialKind  { return l.kind }
+func (l *fakeLease) AppScope() AppScope    { return l.scope }
 func (l *fakeLease) KeyID() string         { return l.keyID }
 func (l *fakeLease) IssuerID() string      { return l.issuerID }
 func (l *fakeLease) PrivateKeyPEM() []byte { return l.pem }
@@ -686,14 +699,16 @@ type denyAuthorizer struct{ err error }
 func (a denyAuthorizer) Authorize(context.Context, AuthorizationRequest) error { return a.err }
 
 type recordingAuthorizer struct {
-	mu    sync.Mutex
-	calls int
+	mu         sync.Mutex
+	calls      int
+	requestLog []AuthorizationRequest
 }
 
-func (a *recordingAuthorizer) Authorize(context.Context, AuthorizationRequest) error {
+func (a *recordingAuthorizer) Authorize(_ context.Context, request AuthorizationRequest) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls++
+	a.requestLog = append(a.requestLog, request)
 	return nil
 }
 
@@ -701,6 +716,12 @@ func (a *recordingAuthorizer) callCount() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.calls
+}
+
+func (a *recordingAuthorizer) requests() []AuthorizationRequest {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]AuthorizationRequest(nil), a.requestLog...)
 }
 
 type fakeAudit struct {

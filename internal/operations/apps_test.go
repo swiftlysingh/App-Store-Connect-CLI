@@ -51,11 +51,7 @@ func newOperationTestClient(t *testing.T, roundTrip roundTripFunc) *asc.Client {
 	}
 	privateKey := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: encoded})
 
-	previousTransport := http.DefaultTransport
-	http.DefaultTransport = roundTrip
-	t.Cleanup(func() { http.DefaultTransport = previousTransport })
-
-	client, err := asc.NewClientFromPEMWithTimeout("KEY123", "issuer", string(privateKey), time.Second)
+	client, err := asc.NewClientFromPEMWithHTTPClient("KEY123", "issuer", string(privateKey), &http.Client{Transport: roundTrip, Timeout: time.Second})
 	if err != nil {
 		t.Fatalf("create client: %v", err)
 	}
@@ -107,6 +103,38 @@ func TestListAppsBuildsTypedRequest(t *testing.T) {
 	}
 	if got := query.Get("include"); got != "appInfos" {
 		t.Fatalf("include = %q", got)
+	}
+}
+
+func TestListAppsBuildsScopedIDFilter(t *testing.T) {
+	var requestURL *url.URL
+	client := newOperationTestClient(t, func(req *http.Request) (*http.Response, error) {
+		requestURL = req.URL
+		return jsonResponse(`{"data":[],"links":{}}`), nil
+	})
+
+	if _, err := ListApps(context.Background(), client, ListAppsInput{IDs: []string{"app-1", "app-2"}, Limit: 1}); err != nil {
+		t.Fatalf("ListApps() error = %v", err)
+	}
+	if requestURL == nil {
+		t.Fatal("ListApps() did not make a request")
+	}
+	if got := requestURL.Query().Get("filter[id]"); got != "app-1,app-2" {
+		t.Fatalf("filter[id] = %q, want scoped IDs", got)
+	}
+}
+
+func TestListAppsRejectsUnsafeScopedIDBeforeRequest(t *testing.T) {
+	client := &fakeAppsClient{getApps: func(context.Context, ...asc.AppsOption) (*asc.AppsResponse, error) {
+		t.Fatal("ListApps() made a request for an unsafe ID")
+		return nil, nil
+	}}
+	for _, id := range []string{"app?cursor=escape", "app\n1", "app,1"} {
+		t.Run(id, func(t *testing.T) {
+			if _, err := ListApps(context.Background(), client, ListAppsInput{IDs: []string{id}, Limit: 1}); err == nil {
+				t.Fatal("ListApps() error = nil")
+			}
+		})
 	}
 }
 

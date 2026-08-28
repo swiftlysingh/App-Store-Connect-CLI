@@ -9,6 +9,7 @@ import (
 type appsQuery struct {
 	listQuery
 	sort                    string
+	ids                     []string
 	bundleIDs               []string
 	names                   []string
 	skus                    []string
@@ -103,6 +104,7 @@ type appEncryptionDeclarationsQuery struct {
 
 func buildAppsQuery(query *appsQuery) string {
 	values := url.Values{}
+	addCSV(values, "filter[id]", query.ids)
 	addCSV(values, "filter[bundleId]", query.bundleIDs)
 	addCSV(values, "filter[name]", query.names)
 	addCSV(values, "filter[sku]", query.skus)
@@ -436,6 +438,13 @@ func WithAppsSort(sort string) AppsOption {
 func WithAppsBundleIDs(bundleIDs []string) AppsOption {
 	return func(q *appsQuery) {
 		q.bundleIDs = normalizeList(bundleIDs)
+	}
+}
+
+// WithAppsIDs filters apps by App Store Connect resource ID(s).
+func WithAppsIDs(ids []string) AppsOption {
+	return func(q *appsQuery) {
+		q.ids = normalizeList(ids)
 	}
 }
 

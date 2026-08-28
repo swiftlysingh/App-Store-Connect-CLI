@@ -26,6 +26,15 @@ func TestNewClientFromPEMWithTimeoutAndResponseBodyLimits(t *testing.T) {
 		t.Fatalf("response body limits = (%d, %d), want (8, 4)", client.maxResponseBodyBytes, client.maxErrorResponseBodyBytes)
 	}
 
+	pemBytes := []byte(mustGenerateECDSAPEM(t))
+	byteClient, err := NewClientFromPEMBytesWithTimeoutAndResponseBodyLimits("KEY123", "ISS456", pemBytes, time.Second, 8, 4)
+	if err != nil {
+		t.Fatalf("NewClientFromPEMBytesWithTimeoutAndResponseBodyLimits() error = %v", err)
+	}
+	if byteClient.maxResponseBodyBytes != 8 || byteClient.maxErrorResponseBodyBytes != 4 {
+		t.Fatalf("byte response body limits = (%d, %d), want (8, 4)", byteClient.maxResponseBodyBytes, byteClient.maxErrorResponseBodyBytes)
+	}
+
 	unbounded, err := NewClientFromPEMWithTimeout("KEY123", "ISS456", mustGenerateECDSAPEM(t), time.Second)
 	if err != nil {
 		t.Fatalf("NewClientFromPEMWithTimeout() error = %v", err)
@@ -38,6 +47,36 @@ func TestNewClientFromPEMWithTimeoutAndResponseBodyLimits(t *testing.T) {
 		if _, err := NewClientFromPEMWithTimeoutAndResponseBodyLimits("KEY123", "ISS456", "not-read", time.Second, limits[0], limits[1]); err == nil {
 			t.Fatalf("NewClientFromPEMWithTimeoutAndResponseBodyLimits(%d, %d) error = nil", limits[0], limits[1])
 		}
+	}
+}
+
+func TestWithRetriesDisabledMakesOneRequest(t *testing.T) {
+	client, err := NewClientFromPEMWithTimeoutAndResponseBodyLimits(
+		"KEY123",
+		"ISS456",
+		mustGenerateECDSAPEM(t),
+		time.Second,
+		8,
+		4,
+	)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	requests := 0
+	client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		return &http.Response{
+			StatusCode:    http.StatusInternalServerError,
+			ContentLength: 2,
+			Body:          io.NopCloser(strings.NewReader("{}")),
+		}, nil
+	})}
+
+	if _, err := client.GetApps(WithRetriesDisabled(context.Background())); err == nil {
+		t.Fatal("GetApps() error = nil for provider failure")
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want retries disabled", requests)
 	}
 }
 
