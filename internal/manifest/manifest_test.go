@@ -225,7 +225,7 @@ func fixtureRoot(t *testing.T) *ffcli.Command {
 					{Name: "removed", ShortHelp: "REMOVED: use asc alpha beta", Exec: noOp},
 					{Name: "old", ShortHelp: "DEPRECATED: use `asc alpha beta`.", Exec: noOp},
 					{Name: "compat", ShortHelp: "Compatibility alias: use `asc alpha beta`.", Exec: noOp},
-					{Name: "beta", ShortHelp: "Experimental leaf [experimental]", Exec: noOp},
+					{Name: "beta", ShortHelp: "Experimental leaf.", Exec: noOp},
 				},
 			},
 			{Name: "flags", ShortHelp: "Flag evidence", FlagSet: flags, Exec: noOp},

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	asccommand "github.com/rudrankriyam/App-Store-Connect-CLI/cmd"
 	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/manifest"
@@ -46,7 +47,7 @@ func run(args []string, stderr io.Writer) int {
 	}
 	defer root.Close()
 
-	data, err := manifest.Marshal(manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource()))
+	data, err := buildInventory()
 	if err != nil {
 		fmt.Fprintf(stderr, "error: build command inventory: %v\n", err)
 		return 1
@@ -63,6 +64,35 @@ func run(args []string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func buildInventory() ([]byte, error) {
+	restoreEnvironment := useCanonicalEnvironment()
+	defer restoreEnvironment()
+
+	return manifest.Marshal(manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource()))
+}
+
+// Command factories contain CLI convenience defaults derived from the process
+// environment. An integrity lock must describe the source tree, not the machine
+// that generated it, so materialize the tree in one explicit environment.
+func useCanonicalEnvironment() func() {
+	original := os.Environ()
+	os.Clearenv()
+	_ = os.Setenv("ASC_DEFAULT_OUTPUT", "json")
+	_ = os.Setenv("CI", "1")
+	_ = os.Setenv("NO_COLOR", "1")
+	_ = os.Setenv("TERM", "dumb")
+
+	return func() {
+		os.Clearenv()
+		for _, entry := range original {
+			name, value, found := strings.Cut(entry, "=")
+			if found {
+				_ = os.Setenv(name, value)
+			}
+		}
+	}
 }
 
 func checkInventory(root rootfs.Root, generated []byte, stderr io.Writer) int {

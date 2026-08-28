@@ -9,6 +9,8 @@ import (
 )
 
 func TestRunWritesDeterministicInventoryAndChecksDrift(t *testing.T) {
+	t.Setenv("ASC_APP_ID", "environment-specific-app")
+	t.Setenv("ASC_DEFAULT_OUTPUT", "table")
 	root := t.TempDir()
 	var stderr bytes.Buffer
 	if exitCode := run([]string{"--root", root}, &stderr); exitCode != 0 {

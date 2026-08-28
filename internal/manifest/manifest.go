@@ -26,7 +26,11 @@ const (
 	ClassificationUnclassified ClassificationStatus = "unclassified"
 )
 
-var replacementPattern = regexp.MustCompile("(?i)\\buse\\s+`([^`]+)`")
+var (
+	replacementPattern      = regexp.MustCompile("(?i)\\buse\\s+`([^`]+)`")
+	deprecatedWordPattern   = regexp.MustCompile(`(?i)\bdeprecated\b`)
+	experimentalWordPattern = regexp.MustCompile(`(?i)\bexperimental\b`)
+)
 
 // SourceLock identifies the reviewed, unsigned upstream release that produced
 // an inventory. It is provenance metadata, not a signature claim.
@@ -210,9 +214,9 @@ func commandLifecycle(shortHelp, longHelp string) Lifecycle {
 		return LifecycleCompatibilityAlias
 	case strings.HasPrefix(shortHelp, "REMOVED:"):
 		return LifecycleRemoved
-	case strings.HasPrefix(shortHelp, "DEPRECATED:"):
+	case deprecatedWordPattern.MatchString(shortHelp):
 		return LifecycleDeprecated
-	case strings.Contains(shortHelp, "[experimental]"), strings.Contains(longHelp, "[experimental]"):
+	case experimentalWordPattern.MatchString(shortHelp), strings.Contains(longHelp, "[experimental]"):
 		return LifecycleExperimental
 	default:
 		return LifecycleStable
