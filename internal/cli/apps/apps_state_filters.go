@@ -4,43 +4,21 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/operations"
 )
 
 // appVersionStateFilterList mirrors the enum documented for
 // filter[appStoreVersions.appVersionState] on GET /v1/apps. It is deliberately
 // narrower than the states accepted by the App Store version endpoints.
 func appVersionStateFilterList() []string {
-	return []string{
-		"ACCEPTED",
-		"DEVELOPER_REJECTED",
-		"IN_REVIEW",
-		"INVALID_BINARY",
-		"METADATA_REJECTED",
-		"PENDING_APPLE_RELEASE",
-		"PENDING_DEVELOPER_RELEASE",
-		"PREPARE_FOR_SUBMISSION",
-		"PROCESSING_FOR_DISTRIBUTION",
-		"READY_FOR_DISTRIBUTION",
-		"READY_FOR_REVIEW",
-		"REJECTED",
-		"REPLACED_WITH_NEW_VERSION",
-		"WAITING_FOR_EXPORT_COMPLIANCE",
-		"WAITING_FOR_REVIEW",
-	}
+	return operations.AppVersionStateValues()
 }
 
 // reviewSubmissionStateFilterList mirrors the enum documented for
 // filter[reviewSubmissions.state] on GET /v1/apps.
 func reviewSubmissionStateFilterList() []string {
-	return []string{
-		"READY_FOR_REVIEW",
-		"WAITING_FOR_REVIEW",
-		"IN_REVIEW",
-		"UNRESOLVED_ISSUES",
-		"CANCELING",
-		"COMPLETING",
-		"COMPLETE",
-	}
+	return operations.ReviewSubmissionStateValues()
 }
 
 func normalizeAppVersionStateFilters(values []string) ([]string, error) {

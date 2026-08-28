@@ -11,6 +11,7 @@ import (
 
 	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/asc"
 	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/cli/shared"
+	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/operations"
 )
 
 func appsListFlags(fs *flag.FlagSet) (output shared.OutputFlags, bundleID *string, name *string, sku *string, versionState *string, reviewSubmissionState *string, sort *string, limit *int, next *string, paginate *bool, appInfoFields *string, iapFields *string, subscriptionGroupFields *string) {
@@ -226,23 +227,12 @@ Examples:
 			requestCtx, cancel := shared.ContextWithTimeout(ctx)
 			defer cancel()
 
-			includeValues := []string{}
-			if len(appInfoFieldValues) > 0 {
-				includeValues = addInclude(includeValues, "appInfos")
-			}
-			if len(iapFieldValues) > 0 {
-				includeValues = addInclude(includeValues, "inAppPurchases")
-			}
-			if len(groupFieldValues) > 0 {
-				includeValues = addInclude(includeValues, "subscriptionGroups")
-			}
-			opts := []asc.AppOption{
-				asc.WithAppAppInfoFields(appInfoFieldValues),
-				asc.WithAppInAppPurchaseFields(iapFieldValues),
-				asc.WithAppSubscriptionGroupFields(groupFieldValues),
-				asc.WithAppInclude(includeValues),
-			}
-			app, err := client.GetAppWithOptions(requestCtx, idValue, opts...)
+			app, err := operations.ViewApp(requestCtx, client, operations.ViewAppInput{
+				ID:                      idValue,
+				AppInfoFields:           appInfoFieldValues,
+				InAppPurchaseFields:     iapFieldValues,
+				SubscriptionGroupFields: groupFieldValues,
+			})
 			if err != nil {
 				return fmt.Errorf("apps view: failed to fetch: %w", err)
 			}
@@ -392,53 +382,32 @@ func appsList(ctx context.Context, fs *flag.FlagSet, output string, pretty bool,
 	requestCtx, cancel := shared.ContextWithTimeout(ctx)
 	defer cancel()
 
-	opts := []asc.AppsOption{
-		asc.WithAppsBundleIDs(shared.SplitCSV(bundleID)),
-		asc.WithAppsNames(shared.SplitCSV(name)),
-		asc.WithAppsSKUs(shared.SplitCSV(sku)),
-		asc.WithAppsVersionStates(versionStateValues),
-		asc.WithAppsReviewSubmissionStates(reviewSubmissionStateValues),
-		asc.WithAppsLimit(limit),
-		asc.WithAppsNextURL(next),
-		asc.WithAppsAppInfoFields(appInfoFieldValues),
-		asc.WithAppsInAppPurchaseFields(iapFieldValues),
-		asc.WithAppsSubscriptionGroupFields(groupFieldValues),
+	input := operations.ListAppsInput{
+		BundleIDs:               shared.SplitCSV(bundleID),
+		Names:                   shared.SplitCSV(name),
+		SKUs:                    shared.SplitCSV(sku),
+		VersionStates:           versionStateValues,
+		ReviewSubmissionStates:  reviewSubmissionStateValues,
+		Sort:                    sort,
+		Limit:                   limit,
+		NextURL:                 next,
+		Paginate:                paginate,
+		AppInfoFields:           appInfoFieldValues,
+		InAppPurchaseFields:     iapFieldValues,
+		SubscriptionGroupFields: groupFieldValues,
 	}
-	includeValues := []string{}
-	if len(appInfoFieldValues) > 0 {
-		includeValues = addInclude(includeValues, "appInfos")
+	var apps *asc.AppsResponse
+	execute := func() error {
+		var executeErr error
+		apps, executeErr = operations.ListApps(requestCtx, client, input)
+		return executeErr
 	}
-	if len(iapFieldValues) > 0 {
-		includeValues = addInclude(includeValues, "inAppPurchases")
-	}
-	if len(groupFieldValues) > 0 {
-		includeValues = addInclude(includeValues, "subscriptionGroups")
-	}
-	opts = append(opts, asc.WithAppsInclude(includeValues))
-	if strings.TrimSpace(sort) != "" {
-		opts = append(opts, asc.WithAppsSort(sort))
-	}
-
 	if paginate {
-		paginateOpts := append(opts, asc.WithAppsLimit(200))
-		apps, err := shared.PaginateWithSpinner(
-			requestCtx,
-			func(ctx context.Context) (asc.PaginatedResponse, error) {
-				return client.GetApps(ctx, paginateOpts...)
-			},
-			func(ctx context.Context, nextURL string) (asc.PaginatedResponse, error) {
-				return client.GetApps(ctx, asc.WithAppsNextURL(nextURL))
-			},
-		)
+		err = shared.WithSpinner("", execute)
 		if err != nil {
 			return fmt.Errorf("apps: %w", err)
 		}
-
-		return shared.PrintOutput(apps, output, pretty)
-	}
-
-	apps, err := client.GetApps(requestCtx, opts...)
-	if err != nil {
+	} else if err = execute(); err != nil {
 		return fmt.Errorf("apps: failed to fetch: %w", err)
 	}
 

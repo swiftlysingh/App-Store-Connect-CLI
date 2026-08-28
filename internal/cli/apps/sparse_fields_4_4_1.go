@@ -6,18 +6,19 @@ import (
 	"strings"
 
 	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/cli/shared"
+	"github.com/rudrankriyam/App-Store-Connect-CLI/internal/operations"
 )
 
-var appInfoSparseFields441 = []string{"kidsAgeBand"}
+var appInfoSparseFields441 = operations.AppInfoFieldValues()
 
 var ageRatingSparseFields441 = []string{
 	"socialMedia",
 	"socialMediaAgeRestricted",
 }
 
-var appInAppPurchaseSparseFields441 = []string{"versions"}
+var appInAppPurchaseSparseFields441 = operations.AppInAppPurchaseFieldValues()
 
-var appSubscriptionGroupSparseFields441 = []string{"versions"}
+var appSubscriptionGroupSparseFields441 = operations.AppSubscriptionGroupFieldValues()
 
 func normalizeSparseField(fs *flag.FlagSet, value string, allowed []string, flagName string) ([]string, error) {
 	values, err := shared.NormalizeSelection(value, allowed, flagName)
