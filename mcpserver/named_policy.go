@@ -14,6 +14,7 @@ type namedToolPolicyExpectation struct {
 var namedToolPolicyExpectations = []namedToolPolicyExpectation{
 	{operationID: appsListOperation, riskLabels: []string{"R0", "credential_app_scope_filter", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
 	{operationID: appsViewOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
+	{operationID: buildsInfoOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "1_item_and_8MiB_provider_response"},
 	{operationID: buildsListOperation, riskLabels: []string{"R0", "app_scoped", "read_only"}, outputLimit: "200_items_and_8MiB_provider_response"},
 }
 

@@ -44,7 +44,7 @@ func TestRunWritesChecksAndReportsLockedPolicy(t *testing.T) {
 	if code := run([]string{"--root", root, "--check", "--report"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("check code = %d, stdout = %s, stderr = %s", code, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "commands=1844") || !strings.Contains(stdout.String(), "reviewed_commands=54") || !strings.Contains(stdout.String(), "pending_commands=1790") || !strings.Contains(stdout.String(), "flags=8963") || !strings.Contains(stdout.String(), "pending_flags=8963") {
+	if !strings.Contains(stdout.String(), "commands=1844") || !strings.Contains(stdout.String(), "reviewed_commands=55") || !strings.Contains(stdout.String(), "pending_commands=1789") || !strings.Contains(stdout.String(), "flags=8963") || !strings.Contains(stdout.String(), "pending_flags=8963") {
 		t.Fatalf("coverage report = %q", stdout.String())
 	}
 

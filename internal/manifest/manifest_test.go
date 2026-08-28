@@ -107,6 +107,19 @@ func TestBuildRealRootPinsHostInputDescriptorCounts(t *testing.T) {
 	}
 }
 
+func TestBuildRealRootUsesStableRuntimeDateDefaults(t *testing.T) {
+	inventory := manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource())
+	for _, commandID := range []string{"web.xcode-cloud.usage.days", "web.xcode-cloud.usage.workflows"} {
+		command := commandByID(t, inventory, commandID)
+		if got := flagByName(t, command, "start").Default; got != "runtime.today_minus_30_days" {
+			t.Fatalf("%s --start default = %q", commandID, got)
+		}
+		if got := flagByName(t, command, "end").Default; got != "runtime.today" {
+			t.Fatalf("%s --end default = %q", commandID, got)
+		}
+	}
+}
+
 func TestBuildWalksAndSortsEveryCommandDeterministically(t *testing.T) {
 	root := fixtureRoot(t)
 

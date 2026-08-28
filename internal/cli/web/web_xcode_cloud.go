@@ -250,6 +250,8 @@ func webXcodeCloudUsageDaysCommand() *ffcli.Command {
 	productIDs := fs.String("product-ids", "", "Comma-separated Xcode Cloud product IDs (required)")
 	start := fs.String("start", defaultStart, "Start date (YYYY-MM-DD)")
 	end := fs.String("end", defaultEnd, "End date (YYYY-MM-DD)")
+	shared.RegisterManifestDefaultExpression(fs.Lookup("start"), "runtime.today_minus_30_days")
+	shared.RegisterManifestDefaultExpression(fs.Lookup("end"), "runtime.today")
 
 	return &ffcli.Command{
 		Name:       "days",
@@ -378,6 +380,8 @@ func webXcodeCloudUsageWorkflowsCommand() *ffcli.Command {
 	workflowID := fs.String("workflow-id", "", "Specific workflow ID to drill into (optional)")
 	start := fs.String("start", defaultStart, "Start date (YYYY-MM-DD)")
 	end := fs.String("end", defaultEnd, "End date (YYYY-MM-DD)")
+	shared.RegisterManifestDefaultExpression(fs.Lookup("start"), "runtime.today_minus_30_days")
+	shared.RegisterManifestDefaultExpression(fs.Lookup("end"), "runtime.today")
 
 	return &ffcli.Command{
 		Name:       "workflows",

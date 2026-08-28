@@ -8,7 +8,7 @@
     "linux_arm64_sha256": "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598",
     "tag_signed": false
   },
-  "manifest_sha256": "cf3f647eb8c07afc1195810d01bcb69e33f2defeed7696ba52cbe36074d35265",
+  "manifest_sha256": "1caf5a7e7ee6c2aab7fb2fb7e76a52d0825157e9f266ca02f9fee041b66029fe",
   "commands": [
     {
       "id": "apps.list",
@@ -58,6 +58,31 @@
       "evidence": [
         "source: internal/cli/apps/apps.go AppsGetCommand",
         "typed MCP: internal/operations/apps.go ViewApp and mcpserver/server.go asc_apps_view"
+      ]
+    },
+    {
+      "id": "builds.info",
+      "classification_status": "reviewed",
+      "category": "render_api",
+      "credential_type": "asc_api",
+      "required_permission": "asc:mcp:read",
+      "risk_labels": [
+        "R0",
+        "app_scoped",
+        "read_only"
+      ],
+      "executor": "render_api",
+      "file_artifact_behavior": "none",
+      "dry_run_supported": false,
+      "confirmation_required": false,
+      "idempotency_behavior": "safe_repeat",
+      "timeout_limit": "2m",
+      "output_limit": "1_item_and_8MiB_provider_response",
+      "redaction_policy": "safe_structured_projection_without_provider_links",
+      "unavailable_reason": null,
+      "evidence": [
+        "source: internal/cli/builds/builds_commands.go BuildsInfoCommand",
+        "typed MCP: internal/operations/builds.go GetBuildInfo and mcpserver/builds_info.go asc_builds_info"
       ]
     },
     {

@@ -24,7 +24,7 @@ const (
 	UpstreamGoVersion                               = "1.26.6"
 	LinuxAMD64SHA256                                = "c0881f21d0bd7ab53465cd08e92b091a0fd44bd1a2d9cc07a13bd5ee06a5f744"
 	LinuxARM64SHA256                                = "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598"
-	CommandManifestSHA256                           = "cf3f647eb8c07afc1195810d01bcb69e33f2defeed7696ba52cbe36074d35265"
+	CommandManifestSHA256                           = "1caf5a7e7ee6c2aab7fb2fb7e76a52d0825157e9f266ca02f9fee041b66029fe"
 	ClassificationUnclassified ClassificationStatus = "unclassified"
 )
 
@@ -483,11 +483,15 @@ func buildFlags(fs *flag.FlagSet) []Flag {
 		if target, ok := shared.FlagAliasTarget(commandFlag); ok {
 			aliases = []string{target}
 		}
+		defaultValue := commandFlag.DefValue
+		if expression, ok := shared.ManifestDefaultExpressionFor(commandFlag); ok {
+			defaultValue = expression
+		}
 		commandMetadata := Flag{
 			Name:         commandFlag.Name,
 			Aliases:      aliases,
 			Usage:        commandFlag.Usage,
-			Default:      commandFlag.DefValue,
+			Default:      defaultValue,
 			SemanticType: semanticType(commandFlag),
 			TakesValue:   flagTakesValue(commandFlag),
 			Visible:      isVisible,

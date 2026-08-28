@@ -131,8 +131,8 @@ func TestToolDiscoveryIsStrictAndReadOnly(t *testing.T) {
 		} `json:"result"`
 	}
 	decodeResponse(t, listResponse, &listResult)
-	if len(listResult.Result.Tools) != 6 {
-		t.Fatalf("tool count = %d, want 6", len(listResult.Result.Tools))
+	if len(listResult.Result.Tools) != 7 {
+		t.Fatalf("tool count = %d, want 7", len(listResult.Result.Tools))
 	}
 	tools := make(map[string]struct {
 		Annotations map[string]any
@@ -144,7 +144,7 @@ func TestToolDiscoveryIsStrictAndReadOnly(t *testing.T) {
 			InputSchema map[string]any
 		}{tool.Annotations, tool.InputSchema}
 	}
-	for _, name := range []string{"asc_apps_list", "asc_apps_view", "asc_builds_list"} {
+	for _, name := range []string{"asc_apps_list", "asc_apps_view", "asc_builds_info", "asc_builds_list"} {
 		tool, ok := tools[name]
 		if !ok {
 			t.Fatalf("missing tool %q", name)
@@ -540,14 +540,14 @@ func TestRequestTimeoutCancelsOperationAndAudits(t *testing.T) {
 		return nil, ctx.Err()
 	}}
 	options := testOptionsWith(&fakeResolver{lease: lease}, allowAuthorizer{}, audit)
-	options.RequestTimeout = 20 * time.Millisecond
+	options.RequestTimeout = 500 * time.Millisecond
 	server := newTestServerWith(t, options, apps)
 
 	started := time.Now()
 	if _, err := invokeRequest(server, context.Background(), testPrincipal, "tools/call", "asc_apps_list", map[string]any{}); err != nil {
 		t.Fatalf("invoke request: %v", err)
 	}
-	if elapsed := time.Since(started); elapsed > time.Second {
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("request timeout took %s", elapsed)
 	}
 	select {

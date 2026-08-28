@@ -96,6 +96,24 @@ func TestHostInputDescriptorIsDefensiveAndFailClosed(t *testing.T) {
 	}
 }
 
+func TestManifestDefaultExpressionIsBoundToTheExactFlag(t *testing.T) {
+	fs := flag.NewFlagSet("dynamic", flag.ContinueOnError)
+	fs.String("start", "2026-07-30", "Start date")
+	fs.String("end", "2026-08-29", "End date")
+
+	RegisterManifestDefaultExpression(fs.Lookup("start"), "runtime.today_minus_30_days")
+	if got, ok := ManifestDefaultExpressionFor(fs.Lookup("start")); !ok || got != "runtime.today_minus_30_days" {
+		t.Fatalf("start expression = %q, %t", got, ok)
+	}
+	if _, ok := ManifestDefaultExpressionFor(fs.Lookup("end")); ok {
+		t.Fatal("unregistered end flag inherited a manifest default expression")
+	}
+	RegisterManifestDefaultExpression(fs.Lookup("end"), "invalid expression")
+	if _, ok := ManifestDefaultExpressionFor(fs.Lookup("end")); ok {
+		t.Fatal("invalid manifest default expression was registered")
+	}
+}
+
 func boolPointerForDescriptorTest(value bool) *bool {
 	return &value
 }

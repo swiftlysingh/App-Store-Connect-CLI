@@ -254,20 +254,9 @@ func newListBuildsOutputSchema() (*jsonschema.Schema, error) {
 		return nil, fmt.Errorf("list builds output schema is missing builds")
 	}
 	builds.MaxItems = jsonschema.Ptr(maxBuildsResponseItems)
-	item := builds.Items
-	for _, field := range []string{"build_number", "uploaded_date", "expiration_date", "processing_state", "build_audience_type"} {
-		property := item.Properties[field]
-		if property == nil {
-			return nil, fmt.Errorf("list builds output schema is missing %s", field)
-		}
-		property.MaxLength = jsonschema.Ptr(maxBuildTextLength)
+	if err := setBuildSchemaBounds(builds.Items, "list builds output schema"); err != nil {
+		return nil, err
 	}
-	id := item.Properties["id"]
-	if id == nil {
-		return nil, fmt.Errorf("list builds output schema is missing id")
-	}
-	id.MinLength = jsonschema.Ptr(1)
-	id.MaxLength = jsonschema.Ptr(asc.MaxStableIdentifierLength)
 	cursor := schema.Properties["cursor"]
 	if cursor == nil {
 		return nil, fmt.Errorf("list builds output schema is missing cursor")
@@ -275,6 +264,27 @@ func newListBuildsOutputSchema() (*jsonschema.Schema, error) {
 	cursor.MinLength = jsonschema.Ptr(1)
 	cursor.MaxLength = jsonschema.Ptr(maxCursorLength)
 	return schema, nil
+}
+
+func setBuildSchemaBounds(build *jsonschema.Schema, schemaName string) error {
+	if build == nil {
+		return fmt.Errorf("%s is missing build", schemaName)
+	}
+	item := build
+	for _, field := range []string{"build_number", "uploaded_date", "expiration_date", "processing_state", "build_audience_type"} {
+		property := item.Properties[field]
+		if property == nil {
+			return fmt.Errorf("%s is missing %s", schemaName, field)
+		}
+		property.MaxLength = jsonschema.Ptr(maxBuildTextLength)
+	}
+	id := item.Properties["id"]
+	if id == nil {
+		return fmt.Errorf("%s is missing id", schemaName)
+	}
+	id.MinLength = jsonschema.Ptr(1)
+	id.MaxLength = jsonschema.Ptr(asc.MaxStableIdentifierLength)
+	return nil
 }
 
 type trackedBuildsClient struct {

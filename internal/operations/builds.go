@@ -51,6 +51,14 @@ type BuildsClient interface {
 	GetBuilds(context.Context, string, ...asc.BuildsOption) (*asc.BuildsResponse, error)
 }
 
+// BuildInfoClient is the request-scoped ASC client surface used by the
+// app-bound direct build lookup. The app lookup proves a build belongs to the
+// selected app before its details are returned.
+type BuildInfoClient interface {
+	GetBuild(context.Context, string) (*asc.BuildResponse, error)
+	GetBuildApp(context.Context, string) (*asc.AppResponse, error)
+}
+
 // ListBuildsInput is the typed input for builds.list.
 type ListBuildsInput struct {
 	AppID            string
@@ -62,10 +70,18 @@ type ListBuildsInput struct {
 	NextURL          string
 }
 
+// BuildInfoInput is the deliberately narrow input for builds.info. The CLI's
+// other selector modes remain unexposed until they have their own bounded
+// hosted designs.
+type BuildInfoInput struct {
+	AppID   string
+	BuildID string
+}
+
 // ListBuilds executes the builds.list operation without reading CLI or
 // process-global state.
 func ListBuilds(ctx context.Context, client BuildsClient, input ListBuildsInput) (*asc.BuildsResponse, error) {
-	if client == nil || isNilBuildsClient(client) {
+	if client == nil || isNilBuildClient(client) {
 		return nil, fmt.Errorf("builds client is required")
 	}
 	input, err := validateListBuildsInput(input)
@@ -75,7 +91,44 @@ func ListBuilds(ctx context.Context, client BuildsClient, input ListBuildsInput)
 	return client.GetBuilds(ctx, input.AppID, listBuildsOptions(input)...)
 }
 
-func isNilBuildsClient(client BuildsClient) bool {
+// GetBuildInfo reads one build only after ASC confirms that its related app is
+// the exact app selected by the caller.
+func GetBuildInfo(ctx context.Context, client BuildInfoClient, input BuildInfoInput) (*asc.BuildResponse, error) {
+	if client == nil || isNilBuildClient(client) {
+		return nil, fmt.Errorf("build info client is required")
+	}
+	input, err := validateBuildInfoInput(input)
+	if err != nil {
+		return nil, err
+	}
+
+	app, err := client.GetBuildApp(ctx, input.BuildID)
+	if err != nil {
+		return nil, err
+	}
+	if app == nil || app.Data.Type != asc.ResourceTypeApps {
+		return nil, fmt.Errorf("build app lookup returned an invalid app")
+	}
+	resolvedAppID, err := asc.ValidateStableIdentifier(app.Data.ID)
+	if err != nil || resolvedAppID != input.AppID {
+		return nil, fmt.Errorf("build does not belong to the selected app")
+	}
+
+	build, err := client.GetBuild(ctx, input.BuildID)
+	if err != nil {
+		return nil, err
+	}
+	if build == nil || build.Data.Type != asc.ResourceTypeBuilds {
+		return nil, fmt.Errorf("build lookup returned an invalid build")
+	}
+	resolvedBuildID, err := asc.ValidateStableIdentifier(build.Data.ID)
+	if err != nil || resolvedBuildID != input.BuildID {
+		return nil, fmt.Errorf("build lookup returned an unexpected build")
+	}
+	return build, nil
+}
+
+func isNilBuildClient(client any) bool {
 	value := reflect.ValueOf(client)
 	switch value.Kind() {
 	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
@@ -131,6 +184,19 @@ func validateListBuildsInput(input ListBuildsInput) (ListBuildsInput, error) {
 	return input, nil
 }
 
+func validateBuildInfoInput(input BuildInfoInput) (BuildInfoInput, error) {
+	var err error
+	input.AppID, err = normalizeBuildAppID(input.AppID)
+	if err != nil {
+		return input, err
+	}
+	input.BuildID, err = normalizeBuildID(input.BuildID)
+	if err != nil {
+		return input, err
+	}
+	return input, nil
+}
+
 func normalizeBuildAppID(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -151,6 +217,28 @@ func normalizeBuildAppID(value string) (string, error) {
 // builds.list before authorization or credential resolution.
 func ValidateBuildAppID(value string) (string, error) {
 	return normalizeBuildAppID(value)
+}
+
+func normalizeBuildID(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", fmt.Errorf("build_id is required")
+	}
+	value, err := asc.ValidateResourcePathSegment(value)
+	if err != nil {
+		return "", fmt.Errorf("build_id: %w", err)
+	}
+	value, err = asc.ValidateStableIdentifier(value)
+	if err != nil {
+		return "", fmt.Errorf("build_id must be a stable identifier")
+	}
+	return value, nil
+}
+
+// ValidateBuildID returns the canonical direct build identifier accepted by
+// builds.info before authorization or credential resolution.
+func ValidateBuildID(value string) (string, error) {
+	return normalizeBuildID(value)
 }
 
 // IsSafeBuildText reports whether a build filter or projected provider string
