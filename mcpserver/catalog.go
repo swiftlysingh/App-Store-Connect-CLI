@@ -623,7 +623,7 @@ func (s *server) capabilities(ctx context.Context, _ *mcp.CallToolRequest, _ Cap
 			PolicySHA256: lock.Policy.SHA256, ReviewedOverlaySHA256: lock.Policy.ReviewedOverlaySHA256, TagSigned: lock.TagSigned,
 			Counts:            CatalogCounts{Commands: lock.Policy.Commands, Flags: lock.Policy.Flags, ReviewedCommands: lock.Policy.ReviewedCommands, PendingCommands: lock.Policy.PendingCommands, ReviewedFlags: lock.Policy.ReviewedFlags, PendingFlags: lock.Policy.PendingFlags},
 			CanonicalProtocol: "2026-07-28", SupportedProtocols: []string{"2026-07-28"},
-			NamedTools:  []string{"asc_apps_list", "asc_apps_view", "asc_builds_beta_detail_view", "asc_builds_info", "asc_builds_list", "asc_builds_uploads_list", "asc_builds_uploads_view", "asc_versions_list", "asc_versions_view", "asc_testflight_prerelease_list", "asc_testflight_prerelease_view", "asc_testflight_prerelease_builds_list", "asc_catalog_search", "asc_command_spec", "asc_capabilities"},
+			NamedTools:  []string{"asc_apps_list", "asc_apps_view", "asc_builds_beta_detail_view", "asc_builds_info", "asc_builds_list", "asc_builds_uploads_list", "asc_builds_uploads_view", "asc_versions_list", "asc_versions_view", "asc_testflight_groups_list", "asc_testflight_groups_view", "asc_testflight_prerelease_list", "asc_testflight_prerelease_view", "asc_testflight_prerelease_builds_list", "asc_catalog_search", "asc_command_spec", "asc_capabilities"},
 			Unavailable: CatalogUnavailable{Commands: len(unavailable), OperationIDs: unavailable, ReasonsProvided: reasonsProvided},
 		}}
 		return nil

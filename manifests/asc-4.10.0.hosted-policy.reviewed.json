@@ -186,6 +186,56 @@
       ]
     },
     {
+      "id": "testflight.groups.list",
+      "classification_status": "reviewed",
+      "category": "render_api",
+      "credential_type": "asc_api",
+      "required_permission": "asc:mcp:read",
+      "risk_labels": [
+        "R0",
+        "app_scoped",
+        "read_only"
+      ],
+      "executor": "render_api",
+      "file_artifact_behavior": "none",
+      "dry_run_supported": false,
+      "confirmation_required": false,
+      "idempotency_behavior": "safe_repeat",
+      "timeout_limit": "2m",
+      "output_limit": "200_items_and_8MiB_provider_response",
+      "redaction_policy": "safe_structured_projection_without_provider_links",
+      "unavailable_reason": null,
+      "evidence": [
+        "source: internal/cli/testflight/beta_groups.go BetaGroupsListCommand",
+        "typed MCP: internal/operations/beta_groups.go ListBetaGroups and mcpserver/beta_groups.go asc_testflight_groups_list"
+      ]
+    },
+    {
+      "id": "testflight.groups.view",
+      "classification_status": "reviewed",
+      "category": "render_api",
+      "credential_type": "asc_api",
+      "required_permission": "asc:mcp:read",
+      "risk_labels": [
+        "R0",
+        "app_scoped",
+        "read_only"
+      ],
+      "executor": "render_api",
+      "file_artifact_behavior": "none",
+      "dry_run_supported": false,
+      "confirmation_required": false,
+      "idempotency_behavior": "safe_repeat",
+      "timeout_limit": "2m",
+      "output_limit": "1_item_and_8MiB_provider_response",
+      "redaction_policy": "safe_structured_projection_without_provider_links",
+      "unavailable_reason": null,
+      "evidence": [
+        "source: internal/cli/testflight/beta_groups.go BetaGroupsGetCommand",
+        "typed MCP: internal/operations/beta_groups.go ViewBetaGroup and mcpserver/beta_groups.go asc_testflight_groups_view"
+      ]
+    },
+    {
       "id": "testflight.pre-release.builds.list",
       "classification_status": "reviewed",
       "category": "render_api",

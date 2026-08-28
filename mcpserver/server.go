@@ -26,6 +26,8 @@ const (
 	buildsListOperation                     = "builds.list"
 	buildsUploadsListOperation              = "builds.uploads.list"
 	buildsUploadsViewOperation              = "builds.uploads.view"
+	testFlightGroupsListOperation           = "testflight.groups.list"
+	testFlightGroupsViewOperation           = "testflight.groups.view"
 	testFlightPreReleaseBuildsListOperation = "testflight.pre-release.builds.list"
 	testFlightPreReleaseListOperation       = "testflight.pre-release.list"
 	testFlightPreReleaseViewOperation       = "testflight.pre-release.view"
@@ -102,6 +104,18 @@ var (
 	}
 	versionsViewDescriptor = operationDescriptor{
 		id:             versionsViewOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	testFlightGroupsListDescriptor = operationDescriptor{
+		id:             testFlightGroupsListOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	testFlightGroupsViewDescriptor = operationDescriptor{
+		id:             testFlightGroupsViewOperation,
 		credentialKind: CredentialKindASCAPI,
 		operationClass: OperationClassRead,
 		appScoped:      true,
@@ -323,6 +337,8 @@ type buildBetaDetailClientFactory func(keyID, issuerID string, privateKeyPEM []b
 
 type versionsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionsClient, error)
 
+type betaGroupsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BetaGroupsClient, error)
+
 type preReleaseClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.PreReleaseClient, error)
 
 type server struct {
@@ -339,6 +355,7 @@ type server struct {
 	buildInfoClientFactory           buildInfoClientFactory
 	buildBetaDetailClientFactory     buildBetaDetailClientFactory
 	versionsClientFactory            versionsClientFactory
+	betaGroupsClientFactory          betaGroupsClientFactory
 	preReleaseClientFactory          preReleaseClientFactory
 	listSchema                       *jsonschema.Schema
 	viewSchema                       *jsonschema.Schema
@@ -356,6 +373,10 @@ type server struct {
 	versionsListOutputSchema         *jsonschema.Schema
 	versionsViewSchema               *jsonschema.Schema
 	versionsViewOutputSchema         *jsonschema.Schema
+	betaGroupsListSchema             *jsonschema.Schema
+	betaGroupsListOutputSchema       *jsonschema.Schema
+	betaGroupsViewSchema             *jsonschema.Schema
+	betaGroupsViewOutputSchema       *jsonschema.Schema
 	preReleaseListSchema             *jsonschema.Schema
 	preReleaseListOutputSchema       *jsonschema.Schema
 	preReleaseViewSchema             *jsonschema.Schema
@@ -464,6 +485,22 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	betaGroupsListSchema, err := newListBetaGroupsSchema()
+	if err != nil {
+		return nil, err
+	}
+	betaGroupsListOutputSchema, err := newListBetaGroupsOutputSchema()
+	if err != nil {
+		return nil, err
+	}
+	betaGroupsViewSchema, err := newViewBetaGroupSchema()
+	if err != nil {
+		return nil, err
+	}
+	betaGroupsViewOutputSchema, err := newViewBetaGroupOutputSchema()
+	if err != nil {
+		return nil, err
+	}
 	preReleaseListSchema, err := newListPreReleaseVersionsSchema()
 	if err != nil {
 		return nil, err
@@ -505,6 +542,7 @@ func newServer(options Options) (*server, error) {
 		buildInfoClientFactory:           newBuildInfoClient,
 		buildBetaDetailClientFactory:     newBuildBetaDetailClient,
 		versionsClientFactory:            newVersionsClient,
+		betaGroupsClientFactory:          newBetaGroupsClient,
 		preReleaseClientFactory:          newPreReleaseClient,
 		listSchema:                       listSchema,
 		viewSchema:                       viewSchema,
@@ -522,6 +560,10 @@ func newServer(options Options) (*server, error) {
 		versionsListOutputSchema:         versionsListOutputSchema,
 		versionsViewSchema:               versionsViewSchema,
 		versionsViewOutputSchema:         versionsViewOutputSchema,
+		betaGroupsListSchema:             betaGroupsListSchema,
+		betaGroupsListOutputSchema:       betaGroupsListOutputSchema,
+		betaGroupsViewSchema:             betaGroupsViewSchema,
+		betaGroupsViewOutputSchema:       betaGroupsViewOutputSchema,
 		preReleaseListSchema:             preReleaseListSchema,
 		preReleaseListOutputSchema:       preReleaseListOutputSchema,
 		preReleaseViewSchema:             preReleaseViewSchema,
@@ -671,6 +713,30 @@ func (s *server) newMCPServer(*http.Request) *mcp.Server {
 		InputSchema:  s.versionsViewSchema.CloneSchemas(),
 		OutputSchema: s.versionsViewOutputSchema.CloneSchemas(),
 	}, s.viewVersion)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_testflight_groups_list",
+		Description: "List one app's TestFlight beta groups using an opaque cursor.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.betaGroupsListSchema.CloneSchemas(),
+		OutputSchema: s.betaGroupsListOutputSchema.CloneSchemas(),
+	}, s.listTestFlightBetaGroups)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_testflight_groups_view",
+		Description: "View one app-bound TestFlight beta group by its identifier.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.betaGroupsViewSchema.CloneSchemas(),
+		OutputSchema: s.betaGroupsViewOutputSchema.CloneSchemas(),
+	}, s.viewTestFlightBetaGroup)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "asc_testflight_prerelease_list",
 		Description: "List one app's TestFlight pre-release versions using an opaque cursor.",
@@ -875,6 +941,10 @@ func (s *server) executeVersions(ctx context.Context, operation operationDescrip
 	return executeProvider(s, ctx, operation, appID, s.versionsClientFactory, validate, call)
 }
 
+func (s *server) executeBetaGroups(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.BetaGroupsClient, AppScope) *safeError) *safeError {
+	return executeProvider(s, ctx, operation, appID, s.betaGroupsClientFactory, validate, call)
+}
+
 func (s *server) executePreRelease(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.PreReleaseClient, AppScope) *safeError) *safeError {
 	return executeProvider(s, ctx, operation, appID, s.preReleaseClientFactory, validate, call)
 }
@@ -1069,6 +1139,10 @@ func newBuildBetaDetailClient(keyID, issuerID string, privateKeyPEM []byte, time
 }
 
 func newVersionsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionsClient, error) {
+	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+}
+
+func newBetaGroupsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BetaGroupsClient, error) {
 	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
 }
 
