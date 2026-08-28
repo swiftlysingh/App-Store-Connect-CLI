@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "source": {
+    "release": "4.10.0",
+    "upstream_commit": "bdf3f001eb5dfc419f64d70c496c086e2a4d3fcf",
+    "upstream_go": "1.26.6",
+    "linux_amd64_sha256": "c0881f21d0bd7ab53465cd08e92b091a0fd44bd1a2d9cc07a13bd5ee06a5f744",
+    "linux_arm64_sha256": "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598",
+    "tag_signed": false
+  },
+  "manifest_sha256": "350fa118539fc8b828d3ba47866d40722239a182777d3e3995d8ca8065b5bc8f",
+  "commands": [],
+  "flags": []
+}

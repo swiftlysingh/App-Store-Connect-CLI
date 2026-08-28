@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -128,6 +130,8 @@ type CredentialProbeErrorKind string
 const (
 	// CredentialProbeInvalidMaterial indicates invalid or unsupported credential material.
 	CredentialProbeInvalidMaterial CredentialProbeErrorKind = "invalid_material"
+	// CredentialProbeRejected indicates that Apple definitively rejected the credential.
+	CredentialProbeRejected CredentialProbeErrorKind = "credential_rejected"
 	// CredentialProbeProviderFailed indicates that the fixed Apple probe did not succeed.
 	CredentialProbeProviderFailed CredentialProbeErrorKind = "provider_failed"
 )
@@ -141,6 +145,8 @@ func (err *CredentialProbeError) Error() string {
 	switch err.Kind {
 	case CredentialProbeInvalidMaterial:
 		return "credential probe failed: invalid material"
+	case CredentialProbeRejected:
+		return "credential probe failed: credential rejected"
 	case CredentialProbeProviderFailed:
 		return "credential probe failed: provider request failed"
 	default:
@@ -179,7 +185,14 @@ func probeCredential(ctx context.Context, material CredentialMaterial, factory p
 	probeCtx, cancel := context.WithTimeout(asc.WithRetriesDisabled(ctx), credentialProbeTimeout)
 	defer cancel()
 	response, err := operations.ListApps(probeCtx, client, operations.ListAppsInput{Limit: 1})
-	if err != nil || response == nil || len(response.Data) > 1 {
+	if err != nil {
+		var statusErr interface{ HTTPStatusCode() int }
+		if errors.As(err, &statusErr) && (statusErr.HTTPStatusCode() == http.StatusUnauthorized || statusErr.HTTPStatusCode() == http.StatusForbidden) {
+			return newCredentialProbeError(CredentialProbeRejected)
+		}
+		return newCredentialProbeError(CredentialProbeProviderFailed)
+	}
+	if response == nil || len(response.Data) > 1 {
 		return newCredentialProbeError(CredentialProbeProviderFailed)
 	}
 	return nil

@@ -12,9 +12,20 @@ import (
 )
 
 type deprecatedAliasLeafMetadata struct {
-	warning   string
-	canonical *ffcli.Command
+	warning          string
+	canonical        *ffcli.Command
+	canonicalCLIPath string
+	aliasKind        CommandAliasKind
 }
+
+// CommandAliasKind distinguishes a command subtree compatibility path from an
+// executable operation alias whose security policy must match its target.
+type CommandAliasKind string
+
+const (
+	CommandAliasOperation CommandAliasKind = "operation"
+	CommandAliasSubtree   CommandAliasKind = "subtree"
+)
 
 var deprecatedAliasLeafRegistry sync.Map
 
@@ -58,8 +69,10 @@ func DeprecatedAliasLeafCommand(cmd *ffcli.Command, name, shortUsage, newCommand
 	clone.UsageFunc = DeprecatedUsageFunc
 
 	meta := &deprecatedAliasLeafMetadata{
-		warning:   warning,
-		canonical: cmd,
+		warning:          warning,
+		canonical:        cmd,
+		canonicalCLIPath: strings.TrimSpace(newCommand),
+		aliasKind:        CommandAliasOperation,
 	}
 	deprecatedAliasLeafRegistry.Store(&clone, meta)
 
@@ -72,6 +85,57 @@ func DeprecatedAliasLeafCommand(cmd *ffcli.Command, name, shortUsage, newCommand
 	}
 
 	return &clone
+}
+
+// RegisterCommandAlias records an explicit canonical command path on a
+// compatibility command. The manifest generator consumes this source metadata;
+// it never infers an alias from command spelling or help text.
+func RegisterCommandAlias(command *ffcli.Command, canonicalCLIPath string) *ffcli.Command {
+	return registerCommandAlias(command, canonicalCLIPath, CommandAliasOperation)
+}
+
+// RegisterCommandSubtreeAlias records a compatibility command group whose
+// executable descendants declare their own operation aliases.
+func RegisterCommandSubtreeAlias(command *ffcli.Command, canonicalCLIPath string) *ffcli.Command {
+	return registerCommandAlias(command, canonicalCLIPath, CommandAliasSubtree)
+}
+
+func registerCommandAlias(command *ffcli.Command, canonicalCLIPath string, kind CommandAliasKind) *ffcli.Command {
+	if command == nil {
+		return nil
+	}
+	canonicalCLIPath = strings.TrimSpace(canonicalCLIPath)
+	if canonicalCLIPath == "" {
+		return command
+	}
+
+	metadata := &deprecatedAliasLeafMetadata{canonicalCLIPath: canonicalCLIPath, aliasKind: kind}
+	if existing, ok := deprecatedAliasLeafRegistry.Load(command); ok {
+		if existingMetadata, ok := existing.(*deprecatedAliasLeafMetadata); ok {
+			metadata.warning = existingMetadata.warning
+			metadata.canonical = existingMetadata.canonical
+		}
+	}
+	deprecatedAliasLeafRegistry.Store(command, metadata)
+	return command
+}
+
+// CommandAliasTarget returns only alias metadata declared by command factories.
+// It deliberately does not inspect help text or command names.
+func CommandAliasTarget(command *ffcli.Command) (string, CommandAliasKind, bool) {
+	if command == nil {
+		return "", "", false
+	}
+	value, ok := deprecatedAliasLeafRegistry.Load(command)
+	if !ok {
+		return "", "", false
+	}
+	metadata, ok := value.(*deprecatedAliasLeafMetadata)
+	if !ok || strings.TrimSpace(metadata.canonicalCLIPath) == "" ||
+		(metadata.aliasKind != CommandAliasOperation && metadata.aliasKind != CommandAliasSubtree) {
+		return "", "", false
+	}
+	return metadata.canonicalCLIPath, metadata.aliasKind, true
 }
 
 func cloneFlagSet(fs *flag.FlagSet) *flag.FlagSet {
@@ -89,6 +153,9 @@ func cloneFlagSet(fs *flag.FlagSet) *flag.FlagSet {
 		clone.Var(f.Value, f.Name, f.Usage)
 		if copied := clone.Lookup(f.Name); copied != nil {
 			copied.DefValue = f.DefValue
+			if target, ok := FlagAliasTarget(f); ok {
+				registerFlagAlias(copied, target)
+			}
 			if flagHiddenFromHelp(f) {
 				HideFlagFromHelp(copied)
 			}

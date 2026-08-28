@@ -70,7 +70,11 @@ func buildInventory() ([]byte, error) {
 	restoreEnvironment := useCanonicalEnvironment()
 	defer restoreEnvironment()
 
-	return manifest.Marshal(manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource()))
+	inventory := manifest.Build(asccommand.RootCommand(manifest.Release), manifest.LockedSource())
+	if err := manifest.ValidateSourceAliases(inventory); err != nil {
+		return nil, fmt.Errorf("validate command aliases: %w", err)
+	}
+	return manifest.Marshal(inventory)
 }
 
 // Command factories contain CLI convenience defaults derived from the process

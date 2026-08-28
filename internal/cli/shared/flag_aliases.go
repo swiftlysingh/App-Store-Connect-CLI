@@ -6,7 +6,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 )
+
+var deprecatedFlagAliasRegistry sync.Map
 
 // DeprecatedStringFlagAlias holds a hidden compatibility spelling for a
 // canonical string flag and records whether callers supplied it.
@@ -54,6 +57,7 @@ func bindDeprecatedStringFlagAlias(fs *flag.FlagSet, aliasName, canonicalName st
 		canonicalName: strings.TrimSpace(canonicalName),
 	}
 	fs.Var(alias, alias.aliasName, fmt.Sprintf("DEPRECATED: use --%s", alias.canonicalName))
+	registerFlagAlias(fs.Lookup(alias.aliasName), alias.canonicalName)
 	return alias
 }
 
@@ -152,8 +156,34 @@ func BindDeprecatedIntFlagAlias(fs *flag.FlagSet, aliasName, canonicalName strin
 		canonicalName: strings.TrimSpace(canonicalName),
 	}
 	fs.Var(alias, alias.aliasName, fmt.Sprintf("DEPRECATED: use --%s", alias.canonicalName))
+	registerFlagAlias(fs.Lookup(alias.aliasName), alias.canonicalName)
 	HideFlagFromHelp(fs.Lookup(alias.aliasName))
 	return alias
+}
+
+func registerFlagAlias(commandFlag *flag.Flag, canonicalName string) {
+	canonicalName = strings.TrimSpace(canonicalName)
+	if commandFlag == nil || canonicalName == "" {
+		return
+	}
+	deprecatedFlagAliasRegistry.Store(commandFlag, canonicalName)
+}
+
+// FlagAliasTarget returns only compatibility metadata recorded by the bind
+// helpers. It never parses a flag's name or usage text.
+func FlagAliasTarget(commandFlag *flag.Flag) (string, bool) {
+	if commandFlag == nil {
+		return "", false
+	}
+	value, ok := deprecatedFlagAliasRegistry.Load(commandFlag)
+	if !ok {
+		return "", false
+	}
+	canonicalName, ok := value.(string)
+	if !ok || strings.TrimSpace(canonicalName) == "" {
+		return "", false
+	}
+	return canonicalName, true
 }
 
 // Apply copies a supplied alias into the canonical value, warns about the

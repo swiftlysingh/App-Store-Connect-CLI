@@ -391,6 +391,7 @@ jobs:
           export PATH="$PATH_VALUE"
           make format-check
           make check-docs
+          make check-hosted-policy
           make check-wall-of-apps
           make lint
           ASC_BYPASS_KEYCHAIN=1 make test

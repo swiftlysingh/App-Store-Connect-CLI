@@ -65,6 +65,21 @@ func TestBuildRealRootPinsFullInventoryShape(t *testing.T) {
 			}
 		})
 	}
+	aliases := make([]string, 0)
+	for _, command := range inventory.Commands {
+		for _, target := range command.Aliases {
+			aliases = append(aliases, command.ID+"->"+target)
+		}
+	}
+	if got, want := strings.Join(aliases, ","), "migrate.metadata->metadata,migrate.metadata.pull->metadata.pull,migrate.metadata.push->metadata.push,migrate.metadata.validate->metadata.validate"; got != want {
+		t.Fatalf("source command aliases = %q, want %q", got, want)
+	}
+	if command := commandByID(t, inventory, "migrate.metadata"); command.AliasKind == nil || *command.AliasKind != manifest.AliasKindSubtree {
+		t.Fatalf("migrate.metadata alias kind = %v, want subtree", command.AliasKind)
+	}
+	if command := commandByID(t, inventory, "migrate.metadata.pull"); command.AliasKind == nil || *command.AliasKind != manifest.AliasKindOperation {
+		t.Fatalf("migrate.metadata.pull alias kind = %v, want operation", command.AliasKind)
+	}
 }
 
 func TestBuildWalksAndSortsEveryCommandDeterministically(t *testing.T) {
@@ -114,6 +129,16 @@ func TestBuildWalksAndSortsEveryCommandDeterministically(t *testing.T) {
 	parent := commandByID(t, inventory, "alpha")
 	if parent.CLIPath != "asc alpha" || !parent.Executable || !parent.ExecutableParent {
 		t.Fatalf("parent record = %+v, want directly executable parent", parent)
+	}
+	compat := commandByID(t, inventory, "alpha.compat")
+	if got, want := strings.Join(compat.Aliases, ","), "alpha.beta"; got != want {
+		t.Fatalf("declared aliases = %q, want %q", got, want)
+	}
+	if compat.AliasKind == nil || *compat.AliasKind != manifest.AliasKindOperation {
+		t.Fatalf("declared alias kind = %v, want operation", compat.AliasKind)
+	}
+	if err := manifest.ValidateSourceAliases(inventory); err != nil {
+		t.Fatalf("validate declared aliases: %v", err)
 	}
 }
 
@@ -185,6 +210,13 @@ func TestBuildRecordsFlagEvidenceAndLeavesUnknownMetadataNull(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			commandFlag := flagByName(t, command, test.name)
+			if test.name == "hidden-old" {
+				if got := strings.Join(commandFlag.Aliases, ","); got != "name" {
+					t.Fatalf("flag aliases = %q, want name", got)
+				}
+			} else if len(commandFlag.Aliases) != 0 {
+				t.Fatalf("flag aliases = %v, want none", commandFlag.Aliases)
+			}
 			if test.semantic == "" {
 				if commandFlag.SemanticType != nil {
 					t.Fatalf("semantic type = %q, want nil", *commandFlag.SemanticType)
@@ -211,6 +243,50 @@ func TestBuildRecordsFlagEvidenceAndLeavesUnknownMetadataNull(t *testing.T) {
 	}
 }
 
+func TestValidateSourceAliasesRejectsSelfReferencesCyclesAndUnknownTargets(t *testing.T) {
+	operation := manifest.AliasKindOperation
+	base := manifest.Inventory{Commands: []manifest.Command{
+		{ID: "alpha", Aliases: []string{"beta"}, AliasKind: &operation, Executable: true},
+		{ID: "beta", Aliases: []string{"alpha"}, AliasKind: &operation, Executable: true},
+	}}
+	if err := manifest.ValidateSourceAliases(base); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("cycle error = %v", err)
+	}
+	base.Commands[1].Aliases = []string{}
+	base.Commands[1].AliasKind = nil
+	base.Commands[0].Aliases = []string{"alpha"}
+	if err := manifest.ValidateSourceAliases(base); err == nil || !strings.Contains(err.Error(), "aliases itself") {
+		t.Fatalf("self alias error = %v", err)
+	}
+	base.Commands[0].Aliases = []string{"missing"}
+	if err := manifest.ValidateSourceAliases(base); err == nil || !strings.Contains(err.Error(), "unknown command") {
+		t.Fatalf("unknown alias error = %v", err)
+	}
+}
+
+func TestValidateSourceAliasesRejectsFlagSelfReferencesCyclesAndUnknownTargets(t *testing.T) {
+	base := manifest.Inventory{Commands: []manifest.Command{{
+		ID:      "alpha",
+		Aliases: []string{},
+		Flags: []manifest.Flag{
+			{Name: "old", Aliases: []string{"new"}},
+			{Name: "new", Aliases: []string{"old"}},
+		},
+	}}}
+	if err := manifest.ValidateSourceAliases(base); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("cycle error = %v", err)
+	}
+	base.Commands[0].Flags[1].Aliases = []string{}
+	base.Commands[0].Flags[0].Aliases = []string{"old"}
+	if err := manifest.ValidateSourceAliases(base); err == nil || !strings.Contains(err.Error(), "aliases itself") {
+		t.Fatalf("self alias error = %v", err)
+	}
+	base.Commands[0].Flags[0].Aliases = []string{"missing"}
+	if err := manifest.ValidateSourceAliases(base); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("unknown alias error = %v", err)
+	}
+}
+
 func fixtureRoot(t *testing.T) *ffcli.Command {
 	t.Helper()
 	flags := flag.NewFlagSet("flags", flag.ContinueOnError)
@@ -223,6 +299,11 @@ func fixtureRoot(t *testing.T) *ffcli.Command {
 	var opaque opaqueValue
 	flags.Var(&opaque, "opaque", "Custom value")
 	shared.BindDeprecatedStringFlagAlias(flags, "hidden-old", "name")
+	compat := shared.RegisterCommandAlias(&ffcli.Command{
+		Name:      "compat",
+		ShortHelp: "Compatibility alias: use `asc alpha beta`.",
+		Exec:      noOp,
+	}, "asc alpha beta")
 
 	return &ffcli.Command{
 		Name:       "asc",
@@ -238,7 +319,7 @@ func fixtureRoot(t *testing.T) *ffcli.Command {
 				Subcommands: []*ffcli.Command{
 					{Name: "removed", ShortHelp: "REMOVED: use asc alpha beta", Exec: noOp},
 					{Name: "old", ShortHelp: "DEPRECATED: use `asc alpha beta`.", Exec: noOp},
-					{Name: "compat", ShortHelp: "Compatibility alias: use `asc alpha beta`.", Exec: noOp},
+					compat,
 					{Name: "beta", ShortHelp: "Experimental leaf.", Exec: noOp},
 				},
 			},

@@ -162,6 +162,7 @@ func TestReleaseWorkflowKeepsHistoricalGuardrailsInline(t *testing.T) {
 		`python3 scripts/test_check_docs.py`,
 		`make format-check`,
 		`make check-docs`,
+		`make check-hosted-policy`,
 		`make check-wall-of-apps`,
 		`make lint`,
 		`ASC_BYPASS_KEYCHAIN=1 make test`,
@@ -193,6 +194,9 @@ func TestReleaseRehearsalGuardrailsIncludeDocsValidatorSelfTest(t *testing.T) {
 	guardrails := makefile[start : start+end]
 	if !strings.Contains(guardrails, "python3 scripts/test_check_docs.py") {
 		t.Fatal("release-guardrails must run the docs-validator self-test")
+	}
+	if !strings.Contains(guardrails, "$(MAKE) check-hosted-policy") {
+		t.Fatal("release-guardrails must check the hosted-policy lock")
 	}
 }
 

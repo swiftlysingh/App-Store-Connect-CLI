@@ -224,6 +224,7 @@ def assert_optimized_workflow_text(path: Path, workflow: str, test_job: str) -> 
         "make format-check",
         "python3 scripts/test_check_docs.py",
         "make check-docs",
+        "make check-hosted-policy",
         "make check-wall-of-apps",
         "make lint",
     ):
@@ -235,6 +236,9 @@ def assert_optimized_workflow_text(path: Path, workflow: str, test_job: str) -> 
         assert f"GOOS={goos} go vet ./..." in quality, (
             f"{path}: quality-checks must type-check {goos}-gated code"
         )
+    assert "make check-hosted-policy-complete" not in quality, (
+        f"{path}: the incomplete hosted-policy completeness gate must not run in CI"
+    )
     website = job_block(workflow, "website-checks")
     assert "uses: ./.github/workflows/website-checks.yml" in website
     assert "needs.changes.outputs.website_affected == 'true'" in website
@@ -283,6 +287,7 @@ def assert_optimized_workflow_rejects_weakened_checks() -> None:
             "make format-check",
             "python3 scripts/test_check_docs.py",
             "make check-docs",
+            "make check-hosted-policy",
             "make check-wall-of-apps",
             "make lint",
             "GOOS=darwin go vet ./...",

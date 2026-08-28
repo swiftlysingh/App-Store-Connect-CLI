@@ -130,6 +130,10 @@ jobs:
             if: contains(fromJSON('["docs", "full"]'), needs.changes.outputs.scope)
             run: make check-docs
 
+          - name: Check hosted policy lock
+            if: needs.changes.outputs.scope == 'full'
+            run: make check-hosted-policy
+
           - name: Run lint
             if: contains(fromJSON('["telemetry", "full"]'), needs.changes.outputs.scope)
             run: |

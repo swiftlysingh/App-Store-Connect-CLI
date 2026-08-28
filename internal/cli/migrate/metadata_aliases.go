@@ -15,8 +15,11 @@ import (
 // MigrateMetadataCommand provides migration-friendly aliases for metadata workflows.
 func MigrateMetadataCommand() *ffcli.Command {
 	fs := flag.NewFlagSet("migrate metadata", flag.ExitOnError)
+	pull := shared.RegisterCommandAlias(metadatacmd.MetadataPullCommand(), "asc metadata pull")
+	push := shared.RegisterCommandAlias(metadatacmd.MetadataPushCommand(), "asc metadata push")
+	validate := shared.RegisterCommandAlias(metadatacmd.MetadataValidateCommand(), "asc metadata validate")
 
-	return &ffcli.Command{
+	command := &ffcli.Command{
 		Name:       "metadata",
 		ShortUsage: "asc migrate metadata <pull|push|validate> [flags]",
 		ShortHelp:  "Compatibility aliases for asc metadata commands.",
@@ -32,13 +35,14 @@ Prefer direct commands for new scripts:
 		FlagSet:   fs,
 		UsageFunc: shared.DefaultUsageFunc,
 		Subcommands: []*ffcli.Command{
-			metadatacmd.MetadataPullCommand(),
-			metadatacmd.MetadataPushCommand(),
-			metadatacmd.MetadataValidateCommand(),
+			pull,
+			push,
+			validate,
 		},
 		Exec: func(ctx context.Context, args []string) error {
 			fmt.Fprintln(os.Stderr, "Tip: use `asc metadata ...`; `asc migrate metadata ...` is a compatibility alias.")
 			return flag.ErrHelp
 		},
 	}
+	return shared.RegisterCommandSubtreeAlias(command, "asc metadata")
 }

@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rudrankriyam/App-Store-Connect-CLI/schemas/asc-4.10.0.hosted-policy.schema.json",
+  "title": "ASC 4.10.0 hosted execution policy",
+  "description": "Generated exact-ID policy sidecar for the locked App Store Connect command inventory plus its reviewed overlay.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source", "manifest_sha256", "commands", "flags"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "source": {"$ref": "#/$defs/source"},
+    "manifest_sha256": {"$ref": "#/$defs/digest"},
+    "commands": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/command"}
+    },
+    "flags": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/flag"}
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["release", "upstream_commit", "upstream_go", "linux_amd64_sha256", "linux_arm64_sha256", "tag_signed"],
+      "properties": {
+        "release": {"type": "string", "minLength": 1},
+        "upstream_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "upstream_go": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "linux_amd64_sha256": {"$ref": "#/$defs/digest"},
+        "linux_arm64_sha256": {"$ref": "#/$defs/digest"},
+        "tag_signed": {"type": "boolean"}
+      }
+    },
+    "status": {
+      "enum": ["reviewed", "unclassified", "needs_review"]
+    },
+    "category": {
+      "type": ["string", "null"],
+      "enum": ["group_only", "render_api", "render_job", "local_only", "unavailable_raw", "host_owned_web", null]
+    },
+    "credential": {
+      "type": ["string", "null"],
+      "enum": ["none", "asc_api", "apple_ads", "storekit", "apple_web_session", "signing_assets", "mixed", null]
+    },
+    "executor": {
+      "type": ["string", "null"],
+      "enum": ["none", "render_api", "render_worker", "mac_worker", null]
+    },
+    "alias": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "target_id", "kind", "evidence"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[^\\s*?]+$"},
+        "target_id": {"type": "string", "pattern": "^[^\\s*?]+$"},
+        "kind": {"type": "string", "minLength": 1},
+        "evidence": {"type": "string", "minLength": 1}
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "family", "cli_path", "executable", "executable_parent", "lifecycle", "replacement",
+        "classification_status", "category", "aliases", "alias_of", "credential_type",
+        "required_permission", "risk_labels", "executor", "file_artifact_behavior",
+        "dry_run_supported", "confirmation_required", "idempotency_behavior", "timeout_limit",
+        "output_limit", "redaction_policy", "unavailable_reason", "evidence"
+      ],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)*$"},
+        "family": {"type": "string", "minLength": 1},
+        "cli_path": {"type": "string", "pattern": "^asc(?: [a-z0-9][a-z0-9-]*)*$"},
+        "executable": {"type": "boolean"},
+        "executable_parent": {"type": "boolean"},
+        "lifecycle": {"type": "string", "enum": ["stable", "experimental", "deprecated", "removed", "compatibility_alias"]},
+        "replacement": {"type": ["string", "null"]},
+        "classification_status": {"$ref": "#/$defs/status"},
+        "category": {"$ref": "#/$defs/category"},
+        "aliases": {"type": "array", "items": {"$ref": "#/$defs/alias"}},
+        "alias_of": {"type": ["string", "null"]},
+        "credential_type": {"$ref": "#/$defs/credential"},
+        "required_permission": {"enum": ["asc:mcp:read", "asc:mcp:write", "asc:release:write", "asc:destructive", "asc:credentials:manage", "asc:usage:read", "asc:audit:read", "asc:workers:manage", null]},
+        "risk_labels": {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}},
+        "executor": {"$ref": "#/$defs/executor"},
+        "file_artifact_behavior": {"type": ["string", "null"]},
+        "dry_run_supported": {"type": ["boolean", "null"]},
+        "confirmation_required": {"type": ["boolean", "null"]},
+        "idempotency_behavior": {"type": ["string", "null"]},
+        "timeout_limit": {"type": ["string", "null"]},
+        "output_limit": {"type": ["string", "null"]},
+        "redaction_policy": {"type": ["string", "null"]},
+        "unavailable_reason": {"type": ["string", "null"]},
+        "evidence": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"classification_status": {"const": "reviewed"}}},
+          "then": {
+            "required": ["category", "credential_type", "required_permission", "risk_labels", "executor", "file_artifact_behavior", "dry_run_supported", "confirmation_required", "idempotency_behavior", "timeout_limit", "output_limit", "redaction_policy"],
+            "properties": {
+              "category": {"type": "string"},
+              "credential_type": {"type": "string"},
+              "required_permission": {"enum": ["asc:mcp:read", "asc:mcp:write", "asc:release:write", "asc:destructive", "asc:credentials:manage", "asc:usage:read", "asc:audit:read", "asc:workers:manage"]},
+              "risk_labels": {"type": "array", "minItems": 1, "contains": {"enum": ["R0", "R1", "R2", "R3", "R4"]}, "minContains": 1, "maxContains": 1},
+              "executor": {"type": "string"},
+              "file_artifact_behavior": {"type": "string", "minLength": 1},
+              "dry_run_supported": {"type": "boolean"},
+              "confirmation_required": {"type": "boolean"},
+              "idempotency_behavior": {"type": "string", "minLength": 1},
+              "timeout_limit": {"type": "string", "minLength": 1},
+              "output_limit": {"type": "string", "minLength": 1},
+              "redaction_policy": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"category": {"const": "unavailable_raw"}}},
+          "then": {
+            "required": ["unavailable_reason"],
+            "properties": {
+              "credential_type": {"const": "none"},
+              "executor": {"const": "none"},
+              "unavailable_reason": {"type": "string", "minLength": 1}
+            }
+          },
+          "else": {"properties": {"unavailable_reason": {"const": null}}}
+        },
+        {
+          "if": {"properties": {"executable": {"const": true}}},
+          "then": {"properties": {"category": {"not": {"const": "group_only"}}}}
+        },
+        {
+          "if": {"properties": {"executable": {"const": false}}},
+          "then": {
+            "properties": {
+              "classification_status": {"const": "reviewed"},
+              "category": {"const": "group_only"},
+              "credential_type": {"const": "none"},
+              "executor": {"const": "none"}
+            }
+          }
+        }
+      ]
+    },
+    "flag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command_id", "name", "classification_status", "type", "type_source", "default", "required", "enum", "repeatable", "sensitive", "aliases", "alias_of", "evidence"],
+      "properties": {
+        "command_id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "classification_status": {"$ref": "#/$defs/status"},
+        "type": {"type": ["string", "null"]},
+        "type_source": {"type": "string", "minLength": 1},
+        "default": {"type": "string"},
+        "required": {"type": ["boolean", "null"]},
+        "enum": {"type": ["array", "null"], "items": {"type": "string"}},
+        "repeatable": {"type": ["boolean", "null"]},
+        "sensitive": {"type": ["boolean", "null"]},
+        "aliases": {"type": "array", "items": {"$ref": "#/$defs/alias"}},
+        "alias_of": {"type": ["string", "null"]},
+        "evidence": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"classification_status": {"const": "reviewed"}}},
+          "then": {
+            "required": ["type", "required", "enum", "repeatable", "sensitive"],
+            "properties": {
+              "type": {"type": "string", "minLength": 1},
+              "required": {"type": "boolean"},
+              "enum": {"type": "array"},
+              "repeatable": {"type": "boolean"},
+              "sensitive": {"type": "boolean"}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

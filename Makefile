@@ -202,6 +202,29 @@ check-command-inventory:
 	@echo "$(BLUE)Checking command inventory sync...$(NC)"
 	$(GO) run ./cmd/asc-manifest --root . --check
 
+.PHONY: generate-hosted-policy
+generate-hosted-policy:
+	@echo "$(BLUE)Generating hosted execution policy...$(NC)"
+	$(GO) run ./cmd/asc-host-policy --root .
+
+.PHONY: report-hosted-policy
+report-hosted-policy:
+	@echo "$(BLUE)Reporting hosted execution policy coverage...$(NC)"
+	$(GO) run ./cmd/asc-host-policy --root . --check --report
+
+.PHONY: check-hosted-policy
+check-hosted-policy:
+	@echo "$(BLUE)Checking hosted execution policy lock and structure...$(NC)"
+	$(GO) run ./cmd/asc-host-policy --root . --check
+
+# The reviewed overlay is intentionally incomplete during initial migration.
+# Keep this strict execution gate available locally, but do not add it to CI
+# until every command and flag has an exact reviewed descriptor.
+.PHONY: check-hosted-policy-complete
+check-hosted-policy-complete:
+	@echo "$(BLUE)Checking complete hosted execution policy...$(NC)"
+	$(GO) run ./cmd/asc-host-policy --root . --check --require-complete
+
 # Validate docs command lists against live CLI output
 .PHONY: check-command-docs
 check-command-docs:
@@ -283,6 +306,7 @@ release-guardrails:
 	python3 scripts/test_check_docs.py
 	$(MAKE) format-check
 	$(MAKE) check-docs
+	$(MAKE) check-hosted-policy
 	$(MAKE) check-wall-of-apps
 	$(MAKE) lint
 	ASC_BYPASS_KEYCHAIN=1 $(MAKE) test
@@ -313,6 +337,9 @@ help:
 	@echo "  update-schema-index Update runtime schema index"
 	@echo "  generate-command-docs Generate docs/COMMANDS.md from live CLI help"
 	@echo "  check-command-docs Validate docs command lists against live CLI help"
+	@echo "  generate-hosted-policy Generate the hosted-policy sidecar from the reviewed overlay"
+	@echo "  check-hosted-policy Check hosted-policy lock, structure, and generated output"
+	@echo "  check-hosted-policy-complete Require a fully reviewed hosted-policy overlay"
 	@echo "  check-repo-docs Validate local links in repository markdown docs"
 	@echo "  check-website-docs Validate Mintlify website navigation, links, and CLI examples"
 	@echo "  check-agent-skills Validate repository-scoped Codex skills"

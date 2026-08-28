@@ -5,6 +5,7 @@ package manifest
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -23,7 +24,7 @@ const (
 	UpstreamGoVersion                               = "1.26.6"
 	LinuxAMD64SHA256                                = "c0881f21d0bd7ab53465cd08e92b091a0fd44bd1a2d9cc07a13bd5ee06a5f744"
 	LinuxARM64SHA256                                = "9c908776f44febe08a8e84f9c7fa72bbdcc184ca99889c100f5cb36776949598"
-	CommandManifestSHA256                           = "14a59d791599d82474448e3d48ca5275e7955b7d8e5bd3292729a6c07577ab7a"
+	CommandManifestSHA256                           = "350fa118539fc8b828d3ba47866d40722239a182777d3e3995d8ca8065b5bc8f"
 	ClassificationUnclassified ClassificationStatus = "unclassified"
 )
 
@@ -96,23 +97,25 @@ type Policy struct {
 	RedactionPolicy      *string              `json:"redaction_policy"`
 }
 
-// Command is one materialized ffcli node. Compatibility aliases remain
-// separate nodes because ffcli does not expose an alias relationship.
+// Command is one materialized ffcli node. Aliases records exact canonical
+// command IDs declared by the command factory. It never derives aliases from
+// help text or command spelling.
 type Command struct {
-	ID               string    `json:"id"`
-	Path             []string  `json:"path"`
-	CLIPath          string    `json:"cli_path"`
-	Aliases          []string  `json:"aliases"`
-	Executable       bool      `json:"executable"`
-	ExecutableParent bool      `json:"executable_parent"`
-	Lifecycle        Lifecycle `json:"lifecycle"`
-	Visible          bool      `json:"visible"`
-	ShortHelp        string    `json:"short_help"`
-	LongHelp         string    `json:"long_help"`
-	Usage            string    `json:"usage"`
-	Replacement      *string   `json:"replacement"`
-	Flags            []Flag    `json:"flags"`
-	Policy           Policy    `json:"policy"`
+	ID               string     `json:"id"`
+	Path             []string   `json:"path"`
+	CLIPath          string     `json:"cli_path"`
+	Aliases          []string   `json:"aliases"`
+	AliasKind        *AliasKind `json:"alias_kind"`
+	Executable       bool       `json:"executable"`
+	ExecutableParent bool       `json:"executable_parent"`
+	Lifecycle        Lifecycle  `json:"lifecycle"`
+	Visible          bool       `json:"visible"`
+	ShortHelp        string     `json:"short_help"`
+	LongHelp         string     `json:"long_help"`
+	Usage            string     `json:"usage"`
+	Replacement      *string    `json:"replacement"`
+	Flags            []Flag     `json:"flags"`
+	Policy           Policy     `json:"policy"`
 }
 
 // Flag is the metadata directly exposed by flag.Flag and its value interfaces.
@@ -120,6 +123,7 @@ type Command struct {
 // being inferred from a spelling or help prose.
 type Flag struct {
 	Name         string   `json:"name"`
+	Aliases      []string `json:"aliases"`
 	Usage        string   `json:"usage"`
 	Default      string   `json:"default"`
 	SemanticType *string  `json:"semantic_type"`
@@ -132,6 +136,15 @@ type Flag struct {
 	Sensitive    *bool    `json:"sensitive"`
 }
 
+// AliasKind records whether source declared a compatibility command as an
+// executable operation alias or a command-subtree alias.
+type AliasKind string
+
+const (
+	AliasKindOperation AliasKind = "operation"
+	AliasKindSubtree   AliasKind = "subtree"
+)
+
 // Build walks root and all descendants without executing any command. It does
 // not infer provider, credential, or execution behavior from names or help.
 func Build(root *ffcli.Command, source SourceLock) Inventory {
@@ -143,13 +156,22 @@ func Build(root *ffcli.Command, source SourceLock) Inventory {
 	if root == nil {
 		return inventory
 	}
+	type aliasTarget struct {
+		path string
+		kind AliasKind
+	}
+	aliasTargets := make(map[string]aliasTarget)
 
 	var visit func(*ffcli.Command, []string)
 	visit = func(node *ffcli.Command, path []string) {
 		if node == nil {
 			return
 		}
-		inventory.Commands = append(inventory.Commands, buildCommand(node, path))
+		command := buildCommand(node, path)
+		if target, kind, ok := shared.CommandAliasTarget(node); ok {
+			aliasTargets[command.ID] = aliasTarget{path: target, kind: AliasKind(kind)}
+		}
+		inventory.Commands = append(inventory.Commands, command)
 		for _, child := range node.Subcommands {
 			if child == nil {
 				continue
@@ -169,6 +191,25 @@ func Build(root *ffcli.Command, source SourceLock) Inventory {
 		}
 		return inventory.Commands[i].ID < inventory.Commands[j].ID
 	})
+	idsByCLIPath := make(map[string]string, len(inventory.Commands))
+	for _, command := range inventory.Commands {
+		idsByCLIPath[command.CLIPath] = command.ID
+	}
+	for index := range inventory.Commands {
+		command := &inventory.Commands[index]
+		target, ok := aliasTargets[command.ID]
+		if !ok {
+			continue
+		}
+		command.AliasKind = &target.kind
+		if targetID, found := idsByCLIPath[strings.TrimSpace(target.path)]; found {
+			command.Aliases = []string{targetID}
+		} else {
+			// Preserve the explicit source declaration so validation can reject
+			// a target that does not exist in this inventory.
+			command.Aliases = []string{strings.TrimSpace(target.path)}
+		}
+	}
 	return inventory
 }
 
@@ -178,7 +219,8 @@ func buildCommand(node *ffcli.Command, path []string) Command {
 		ID:               commandID(path),
 		Path:             append([]string{}, path...),
 		CLIPath:          cliPath(path),
-		Aliases:          nil,
+		Aliases:          []string{},
+		AliasKind:        nil,
 		Executable:       node.Exec != nil,
 		ExecutableParent: node.Exec != nil && len(node.Subcommands) > 0,
 		Lifecycle:        lifecycle,
@@ -192,6 +234,137 @@ func buildCommand(node *ffcli.Command, path []string) Command {
 			Status: ClassificationUnclassified,
 		},
 	}
+}
+
+// ValidateSourceAliases proves that the inventory contains only exact,
+// acyclic command and flag aliases whose targets are present in the same
+// command inventory.
+func ValidateSourceAliases(inventory Inventory) error {
+	commands := make(map[string]Command, len(inventory.Commands))
+	for _, command := range inventory.Commands {
+		if _, exists := commands[command.ID]; exists {
+			return fmt.Errorf("inventory contains duplicate command id %q", command.ID)
+		}
+		commands[command.ID] = command
+	}
+
+	links := make(map[string]string)
+	for _, command := range inventory.Commands {
+		if command.Aliases == nil {
+			return fmt.Errorf("command %q has null aliases", command.ID)
+		}
+		if len(command.Aliases) > 1 {
+			return fmt.Errorf("command %q has %d aliases; source aliases must have one exact target", command.ID, len(command.Aliases))
+		}
+		if len(command.Aliases) == 0 {
+			if command.AliasKind != nil {
+				return fmt.Errorf("command %q has alias_kind without an alias", command.ID)
+			}
+			continue
+		}
+		if command.AliasKind == nil || (*command.AliasKind != AliasKindOperation && *command.AliasKind != AliasKindSubtree) {
+			return fmt.Errorf("command %q has an invalid alias_kind", command.ID)
+		}
+		target := command.Aliases[0]
+		if target == "" {
+			return fmt.Errorf("command %q has an empty alias target", command.ID)
+		}
+		if target == command.ID {
+			return fmt.Errorf("command %q aliases itself", command.ID)
+		}
+		targetCommand, exists := commands[target]
+		if !exists {
+			return fmt.Errorf("command %q aliases unknown command %q", command.ID, target)
+		}
+		if *command.AliasKind == AliasKindOperation && (!command.Executable || !targetCommand.Executable) {
+			return fmt.Errorf("operation alias %q and target %q must both be executable", command.ID, target)
+		}
+		if *command.AliasKind == AliasKindSubtree && (!hasCommandDescendant(commands, command.ID) || !hasCommandDescendant(commands, target)) {
+			return fmt.Errorf("subtree alias %q and target %q must both have descendants", command.ID, target)
+		}
+		links[command.ID] = target
+	}
+	if cycle := aliasCycle(links); len(cycle) > 0 {
+		return fmt.Errorf("command alias cycle: %s", strings.Join(cycle, " -> "))
+	}
+
+	for _, command := range inventory.Commands {
+		flags := make(map[string]Flag, len(command.Flags))
+		for _, commandFlag := range command.Flags {
+			if _, exists := flags[commandFlag.Name]; exists {
+				return fmt.Errorf("command %q contains duplicate flag %q", command.ID, commandFlag.Name)
+			}
+			flags[commandFlag.Name] = commandFlag
+		}
+		flagLinks := make(map[string]string)
+		for _, commandFlag := range command.Flags {
+			if commandFlag.Aliases == nil {
+				return fmt.Errorf("command %q flag %q has null aliases", command.ID, commandFlag.Name)
+			}
+			if len(commandFlag.Aliases) > 1 {
+				return fmt.Errorf("command %q flag %q has %d aliases; source aliases must have one exact target", command.ID, commandFlag.Name, len(commandFlag.Aliases))
+			}
+			if len(commandFlag.Aliases) == 0 {
+				continue
+			}
+			target := commandFlag.Aliases[0]
+			if target == "" {
+				return fmt.Errorf("command %q flag %q has an empty alias target", command.ID, commandFlag.Name)
+			}
+			if target == commandFlag.Name {
+				return fmt.Errorf("command %q flag %q aliases itself", command.ID, commandFlag.Name)
+			}
+			if _, exists := flags[target]; !exists {
+				return fmt.Errorf("command %q flag %q aliases unknown flag %q", command.ID, commandFlag.Name, target)
+			}
+			flagLinks[commandFlag.Name] = target
+		}
+		if cycle := aliasCycle(flagLinks); len(cycle) > 0 {
+			return fmt.Errorf("command %q flag alias cycle: %s", command.ID, strings.Join(cycle, " -> "))
+		}
+	}
+	return nil
+}
+
+func hasCommandDescendant(commands map[string]Command, id string) bool {
+	prefix := id + "."
+	for candidate := range commands {
+		if strings.HasPrefix(candidate, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func aliasCycle(links map[string]string) []string {
+	starts := make([]string, 0, len(links))
+	for start := range links {
+		starts = append(starts, start)
+	}
+	sort.Strings(starts)
+	finished := make(map[string]struct{}, len(links))
+	for _, start := range starts {
+		if _, done := finished[start]; done {
+			continue
+		}
+		path := make([]string, 0)
+		index := make(map[string]int)
+		for current := start; current != ""; current = links[current] {
+			if position, found := index[current]; found {
+				cycle := append([]string(nil), path[position:]...)
+				return append(cycle, current)
+			}
+			if _, done := finished[current]; done {
+				break
+			}
+			index[current] = len(path)
+			path = append(path, current)
+		}
+		for _, command := range path {
+			finished[command] = struct{}{}
+		}
+	}
+	return nil
 }
 
 func commandID(path []string) string {
@@ -254,8 +427,13 @@ func buildFlags(fs *flag.FlagSet) []Flag {
 	flags := make([]Flag, 0)
 	fs.VisitAll(func(commandFlag *flag.Flag) {
 		_, isVisible := visible[commandFlag]
+		aliases := []string{}
+		if target, ok := shared.FlagAliasTarget(commandFlag); ok {
+			aliases = []string{target}
+		}
 		flags = append(flags, Flag{
 			Name:         commandFlag.Name,
+			Aliases:      aliases,
 			Usage:        commandFlag.Usage,
 			Default:      commandFlag.DefValue,
 			SemanticType: semanticType(commandFlag),

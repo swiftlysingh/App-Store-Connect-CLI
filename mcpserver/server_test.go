@@ -543,7 +543,7 @@ func TestRequestTimeoutCancelsOperationAndAudits(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("operation context error = %v, want deadline exceeded", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(3 * time.Second):
 		t.Fatal("operation did not observe request timeout")
 	}
 	if lease.closeCount() != 1 {

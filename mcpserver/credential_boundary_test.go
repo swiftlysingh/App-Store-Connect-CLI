@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -340,6 +341,21 @@ func TestProbeCredentialReturnsOnlySafeClassifiedErrors(t *testing.T) {
 			t.Fatal("ProbeCredential() did not clear PEM after provider failure")
 		}
 	})
+
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(fmt.Sprintf("credential rejected %d", status), func(t *testing.T) {
+			material := testCredentialMaterial(t)
+			err := probeCredential(context.Background(), material, func(string, string, []byte, time.Duration) (operations.AppsClient, error) {
+				return &fakeAppsClient{getApps: func(context.Context, ...asc.AppsOption) (*asc.AppsResponse, error) {
+					return nil, &asc.APIError{StatusCode: status, Detail: "PROVIDER_CANARY"}
+				}}, nil
+			})
+			assertProbeError(t, err, CredentialProbeRejected, "PROVIDER_CANARY")
+			if !allZero(material.PrivateKeyPEM) {
+				t.Fatal("ProbeCredential() did not clear PEM after credential rejection")
+			}
+		})
+	}
 
 	for _, test := range []string{"success body cap", "error body cap"} {
 		t.Run(test, func(t *testing.T) {

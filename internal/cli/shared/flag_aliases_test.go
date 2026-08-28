@@ -83,6 +83,9 @@ func TestBindDeprecatedStringFlagAliasHidesCompatibilityFlag(t *testing.T) {
 	if fs.Lookup("legacy") == nil {
 		t.Fatal("compatibility flag was not registered")
 	}
+	if target, ok := FlagAliasTarget(fs.Lookup("legacy")); !ok || target != "canonical" {
+		t.Fatalf("FlagAliasTarget() = %q, %t; want canonical, true", target, ok)
+	}
 	for _, visible := range VisibleHelpFlags(fs) {
 		if visible.Name == "legacy" {
 			t.Fatal("compatibility flag should be hidden from canonical help")
@@ -232,6 +235,9 @@ func TestBindDeprecatedIntFlagAliasHidesCompatibilityFlag(t *testing.T) {
 
 	if fs.Lookup("legacy") == nil {
 		t.Fatal("compatibility flag was not registered")
+	}
+	if target, ok := FlagAliasTarget(fs.Lookup("legacy")); !ok || target != "canonical" {
+		t.Fatalf("FlagAliasTarget() = %q, %t; want canonical, true", target, ok)
 	}
 	for _, visible := range VisibleHelpFlags(fs) {
 		if visible.Name == "legacy" {
