@@ -32,8 +32,11 @@ func AppStoreVersionAppID(resp *AppStoreVersionResponse) (string, error) {
 	if relationships.App == nil {
 		return "", fmt.Errorf("app relationship missing for app store version %q", strings.TrimSpace(resp.Data.ID))
 	}
-	appID := strings.TrimSpace(relationships.App.Data.ID)
-	if appID == "" {
+	if relationships.App.Data.Type != ResourceTypeApps {
+		return "", fmt.Errorf("app relationship is invalid for app store version %q", strings.TrimSpace(resp.Data.ID))
+	}
+	appID, err := ValidateStableIdentifier(relationships.App.Data.ID)
+	if err != nil {
 		return "", fmt.Errorf("app relationship missing for app store version %q", strings.TrimSpace(resp.Data.ID))
 	}
 	return appID, nil

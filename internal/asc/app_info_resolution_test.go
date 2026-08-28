@@ -2,10 +2,41 @@ package asc
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestAppStoreVersionAppIDRequiresTypedStableAppRelationship(t *testing.T) {
+	tests := []struct {
+		name          string
+		relationships string
+		want          string
+		wantErr       bool
+	}{
+		{"typed stable app", `{"app":{"data":{"type":"apps","id":"app-1"}}}`, "app-1", false},
+		{"missing app", `{}`, "", true},
+		{"wrong type", `{"app":{"data":{"type":"builds","id":"app-1"}}}`, "", true},
+		{"unsafe ID", `{"app":{"data":{"type":"apps","id":"app?canary"}}}`, "", true},
+		{"empty ID", `{"app":{"data":{"type":"apps","id":""}}}`, "", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := AppStoreVersionAppID(&AppStoreVersionResponse{Data: Resource[AppStoreVersionAttributes]{
+				Type:          ResourceTypeAppStoreVersions,
+				ID:            "version-1",
+				Relationships: json.RawMessage(test.relationships),
+			}})
+			if (err != nil) != test.wantErr {
+				t.Fatalf("AppStoreVersionAppID() error = %v, wantErr %v", err, test.wantErr)
+			}
+			if got != test.want {
+				t.Fatalf("AppStoreVersionAppID() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
 
 func TestResolveCurrentAppInfoID(t *testing.T) {
 	tests := []struct {

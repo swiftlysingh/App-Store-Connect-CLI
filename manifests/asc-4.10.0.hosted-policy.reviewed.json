@@ -134,6 +134,56 @@
         "source: internal/cli/builds/builds_commands.go BuildsListCommand",
         "typed MCP: internal/operations/builds.go ListBuilds and mcpserver/builds.go asc_builds_list"
       ]
+    },
+    {
+      "id": "versions.list",
+      "classification_status": "reviewed",
+      "category": "render_api",
+      "credential_type": "asc_api",
+      "required_permission": "asc:mcp:read",
+      "risk_labels": [
+        "R0",
+        "app_scoped",
+        "read_only"
+      ],
+      "executor": "render_api",
+      "file_artifact_behavior": "none",
+      "dry_run_supported": false,
+      "confirmation_required": false,
+      "idempotency_behavior": "safe_repeat",
+      "timeout_limit": "2m",
+      "output_limit": "200_items_and_8MiB_provider_response",
+      "redaction_policy": "safe_structured_projection_without_provider_links",
+      "unavailable_reason": null,
+      "evidence": [
+        "source: internal/cli/versions/versions.go VersionsListCommand",
+        "typed MCP: internal/operations/versions.go ListVersions and mcpserver/versions.go asc_versions_list"
+      ]
+    },
+    {
+      "id": "versions.view",
+      "classification_status": "reviewed",
+      "category": "render_api",
+      "credential_type": "asc_api",
+      "required_permission": "asc:mcp:read",
+      "risk_labels": [
+        "R0",
+        "app_scoped",
+        "read_only"
+      ],
+      "executor": "render_api",
+      "file_artifact_behavior": "none",
+      "dry_run_supported": false,
+      "confirmation_required": false,
+      "idempotency_behavior": "safe_repeat",
+      "timeout_limit": "2m",
+      "output_limit": "1_item_and_8MiB_provider_response",
+      "redaction_policy": "safe_structured_projection_without_provider_links",
+      "unavailable_reason": null,
+      "evidence": [
+        "source: internal/cli/versions/versions.go VersionsViewCommand",
+        "typed MCP: internal/operations/versions.go ViewVersion and mcpserver/versions.go asc_versions_view"
+      ]
     }
   ],
   "flags": [

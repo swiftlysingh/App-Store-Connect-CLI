@@ -356,11 +356,11 @@ func TestCapabilitiesExposeLockPendingUnavailableAndNamedTools(t *testing.T) {
 	if capabilities.CanonicalProtocol != "2026-07-28" || len(capabilities.SupportedProtocols) != 1 || capabilities.SupportedProtocols[0] != "2026-07-28" {
 		t.Fatalf("protocols = %#v", capabilities)
 	}
-	wantTools := []string{"asc_apps_list", "asc_apps_view", "asc_builds_beta_detail_view", "asc_builds_info", "asc_builds_list", "asc_catalog_search", "asc_command_spec", "asc_capabilities"}
+	wantTools := []string{"asc_apps_list", "asc_apps_view", "asc_builds_beta_detail_view", "asc_builds_info", "asc_builds_list", "asc_versions_list", "asc_versions_view", "asc_catalog_search", "asc_command_spec", "asc_capabilities"}
 	if !slices.Equal(capabilities.NamedTools, wantTools) {
 		t.Fatalf("named tools = %#v", capabilities.NamedTools)
 	}
-	if capabilities.Counts.Commands != 1844 || capabilities.Counts.Flags != 8963 || capabilities.Counts.ReviewedCommands != 56 || capabilities.Counts.PendingCommands != 1788 || capabilities.Counts.ReviewedFlags != 2751 || capabilities.Counts.PendingFlags != 6212 {
+	if capabilities.Counts.Commands != 1844 || capabilities.Counts.Flags != 8963 || capabilities.Counts.ReviewedCommands != 58 || capabilities.Counts.PendingCommands != 1786 || capabilities.Counts.ReviewedFlags != 2751 || capabilities.Counts.PendingFlags != 6212 {
 		t.Fatalf("counts = %#v", capabilities.Counts)
 	}
 	if capabilities.Unavailable.Commands != len(capabilities.Unavailable.OperationIDs) || capabilities.Unavailable.Commands != 0 || !capabilities.Unavailable.ReasonsProvided {

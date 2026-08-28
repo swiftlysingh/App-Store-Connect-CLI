@@ -273,8 +273,8 @@ func TestReviewedOverlayCoversExactlySourceDescribedOutputFlags(t *testing.T) {
 		t.Fatalf("build locked policy: %v", err)
 	}
 	summary := document.Summary()
-	if summary.ReviewedCommands != 56 || summary.UnclassifiedCommands != 1788 || summary.ReviewedFlags != 2751 || summary.UnclassifiedFlags != 6212 {
-		t.Fatalf("policy summary = %+v, want 56/1788 commands and 2751/6212 flags", summary)
+	if summary.ReviewedCommands != 58 || summary.UnclassifiedCommands != 1786 || summary.ReviewedFlags != 2751 || summary.UnclassifiedFlags != 6212 {
+		t.Fatalf("policy summary = %+v, want 58/1786 commands and 2751/6212 flags", summary)
 	}
 	for _, id := range []string{"migrate.metadata.pull", "migrate.metadata.push", "migrate.metadata.validate"} {
 		command, ok := document.LookupCommand(id)
