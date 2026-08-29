@@ -717,14 +717,30 @@ func NewClientFromPEMBytesWithTimeoutAndResponseBodyLimits(keyID, issuerID strin
 	return newClientFromPEMWithTimeoutAndResponseBodyLimits(keyID, issuerID, privateKeyPEM, timeout, maxResponseBodyBytes, maxErrorResponseBodyBytes)
 }
 
+// NewClientFromPEMBytesWithHTTPClientAndResponseBodyLimits creates an
+// in-memory PEM client with the supplied HTTP client and explicit bounds for
+// successful and error response bodies. A nil HTTP client uses the normal
+// default client. The caller retains ownership of privateKeyPEM and should
+// clear it after this function returns.
+func NewClientFromPEMBytesWithHTTPClientAndResponseBodyLimits(keyID, issuerID string, privateKeyPEM []byte, httpClient *http.Client, maxResponseBodyBytes, maxErrorResponseBodyBytes int64) (*Client, error) {
+	if httpClient == nil {
+		httpClient = newDefaultHTTPClient(ResolveTimeout())
+	}
+	return newClientFromPEMWithHTTPClientAndResponseBodyLimits(keyID, issuerID, privateKeyPEM, httpClient, maxResponseBodyBytes, maxErrorResponseBodyBytes)
+}
+
 func newClientFromPEMWithTimeoutAndResponseBodyLimits(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration, maxResponseBodyBytes, maxErrorResponseBodyBytes int64) (*Client, error) {
+	return newClientFromPEMWithHTTPClientAndResponseBodyLimits(keyID, issuerID, privateKeyPEM, newDefaultHTTPClient(timeout), maxResponseBodyBytes, maxErrorResponseBodyBytes)
+}
+
+func newClientFromPEMWithHTTPClientAndResponseBodyLimits(keyID, issuerID string, privateKeyPEM []byte, httpClient *http.Client, maxResponseBodyBytes, maxErrorResponseBodyBytes int64) (*Client, error) {
 	if maxResponseBodyBytes <= 0 {
 		return nil, fmt.Errorf("maximum response body size must be greater than zero")
 	}
 	if maxErrorResponseBodyBytes <= 0 {
 		return nil, fmt.Errorf("maximum error response body size must be greater than zero")
 	}
-	client, err := newClientFromPEMBytesWithHTTPClient(keyID, issuerID, privateKeyPEM, newDefaultHTTPClient(timeout))
+	client, err := newClientFromPEMBytesWithHTTPClient(keyID, issuerID, privateKeyPEM, httpClient)
 	if err != nil {
 		return nil, err
 	}

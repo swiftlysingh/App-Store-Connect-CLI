@@ -165,7 +165,18 @@ func newCredentialProbeError(kind CredentialProbeErrorKind) *CredentialProbeErro
 // apps.list read. It returns only a classified CredentialProbeError and never
 // exposes provider response data or error bodies.
 func ProbeCredential(ctx context.Context, material CredentialMaterial) error {
-	return probeCredential(ctx, material, newAppsClient)
+	return ProbeCredentialWithHTTPClient(ctx, material, nil)
+}
+
+// ProbeCredentialWithHTTPClient validates one ASC API credential with an
+// optional controlled apps transport. A nil HTTP client preserves the bounded
+// production client. It clears material.PrivateKeyPEM before returning.
+func ProbeCredentialWithHTTPClient(ctx context.Context, material CredentialMaterial, httpClient *http.Client) error {
+	factory := probeClientFactory(newAppsClient)
+	if httpClient != nil {
+		factory = probeClientFactory(newAppsClientWithHTTPClient(httpClient))
+	}
+	return probeCredential(ctx, material, factory)
 }
 
 type probeClientFactory func(string, string, []byte, time.Duration) (operations.AppsClient, error)

@@ -245,7 +245,11 @@ type AuditSink interface {
 
 // Options configures the public MCP server.
 type Options struct {
-	Version        string
+	Version string
+	// AppsHTTPClient is an optional client for the apps provider boundary.
+	// Nil preserves the bounded production client. Callers should use this
+	// only for controlled integration transports, such as a private test CA.
+	AppsHTTPClient *http.Client
 	Credentials    CredentialResolver
 	Authorizer     Authorizer
 	Audit          AuditSink
@@ -597,6 +601,9 @@ func newServer(options Options) (*server, error) {
 		specSchema:                       specSchema,
 		capabilitiesSchema:               capabilitiesSchema,
 		catalog:                          catalog,
+	}
+	if options.AppsHTTPClient != nil {
+		s.clientFactory = newAppsClientWithHTTPClient(options.AppsHTTPClient)
 	}
 	s.cursors = cursorCodec{key: bytes.Clone(options.CursorKey), clock: func() time.Time { return s.clock() }}
 	s.streamable = mcp.NewStreamableHTTPHandler(s.newMCPServer, &mcp.StreamableHTTPOptions{
@@ -1161,6 +1168,13 @@ func newAppsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Du
 	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
 }
 
+func newAppsClientWithHTTPClient(httpClient *http.Client) clientFactory {
+	clientCopy := *httpClient
+	return func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.AppsClient, error) {
+		return newASCClientWithHTTPClient(keyID, issuerID, privateKeyPEM, timeout, &clientCopy)
+	}
+}
+
 func newBuildsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BuildsClient, error) {
 	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
 }
@@ -1199,6 +1213,20 @@ func newASCClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Dur
 		issuerID,
 		privateKeyPEM,
 		timeout,
+		maxMCPProviderResponseBodyBytes,
+		maxMCPProviderErrorResponseBodyBytes,
+	)
+}
+
+func newASCClientWithHTTPClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration, httpClient *http.Client) (*asc.Client, error) {
+	if httpClient == nil {
+		return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+	}
+	return asc.NewClientFromPEMBytesWithHTTPClientAndResponseBodyLimits(
+		keyID,
+		issuerID,
+		privateKeyPEM,
+		httpClient,
 		maxMCPProviderResponseBodyBytes,
 		maxMCPProviderErrorResponseBodyBytes,
 	)
