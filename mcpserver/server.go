@@ -33,6 +33,7 @@ const (
 	testFlightPreReleaseViewOperation       = "testflight.pre-release.view"
 	versionsListOperation                   = "versions.list"
 	versionsViewOperation                   = "versions.view"
+	versionLocalizationsListOperation       = "localizations.list"
 
 	maxRequestTimeout    = 2 * time.Minute
 	maxFilterValues      = 50
@@ -104,6 +105,12 @@ var (
 	}
 	versionsViewDescriptor = operationDescriptor{
 		id:             versionsViewOperation,
+		credentialKind: CredentialKindASCAPI,
+		operationClass: OperationClassRead,
+		appScoped:      true,
+	}
+	versionLocalizationsListDescriptor = operationDescriptor{
+		id:             versionLocalizationsListOperation,
 		credentialKind: CredentialKindASCAPI,
 		operationClass: OperationClassRead,
 		appScoped:      true,
@@ -337,6 +344,8 @@ type buildBetaDetailClientFactory func(keyID, issuerID string, privateKeyPEM []b
 
 type versionsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionsClient, error)
 
+type localizationsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionLocalizationsClient, error)
+
 type betaGroupsClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.BetaGroupsClient, error)
 
 type preReleaseClientFactory func(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.PreReleaseClient, error)
@@ -355,6 +364,7 @@ type server struct {
 	buildInfoClientFactory           buildInfoClientFactory
 	buildBetaDetailClientFactory     buildBetaDetailClientFactory
 	versionsClientFactory            versionsClientFactory
+	localizationsClientFactory       localizationsClientFactory
 	betaGroupsClientFactory          betaGroupsClientFactory
 	preReleaseClientFactory          preReleaseClientFactory
 	listSchema                       *jsonschema.Schema
@@ -373,6 +383,8 @@ type server struct {
 	versionsListOutputSchema         *jsonschema.Schema
 	versionsViewSchema               *jsonschema.Schema
 	versionsViewOutputSchema         *jsonschema.Schema
+	localizationsListSchema          *jsonschema.Schema
+	localizationsListOutputSchema    *jsonschema.Schema
 	betaGroupsListSchema             *jsonschema.Schema
 	betaGroupsListOutputSchema       *jsonschema.Schema
 	betaGroupsViewSchema             *jsonschema.Schema
@@ -485,6 +497,14 @@ func newServer(options Options) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	versionLocalizationsListSchema, err := newListVersionLocalizationsSchema()
+	if err != nil {
+		return nil, err
+	}
+	versionLocalizationsListOutputSchema, err := newListVersionLocalizationsOutputSchema()
+	if err != nil {
+		return nil, err
+	}
 	betaGroupsListSchema, err := newListBetaGroupsSchema()
 	if err != nil {
 		return nil, err
@@ -542,6 +562,7 @@ func newServer(options Options) (*server, error) {
 		buildInfoClientFactory:           newBuildInfoClient,
 		buildBetaDetailClientFactory:     newBuildBetaDetailClient,
 		versionsClientFactory:            newVersionsClient,
+		localizationsClientFactory:       newVersionLocalizationsClient,
 		betaGroupsClientFactory:          newBetaGroupsClient,
 		preReleaseClientFactory:          newPreReleaseClient,
 		listSchema:                       listSchema,
@@ -560,6 +581,8 @@ func newServer(options Options) (*server, error) {
 		versionsListOutputSchema:         versionsListOutputSchema,
 		versionsViewSchema:               versionsViewSchema,
 		versionsViewOutputSchema:         versionsViewOutputSchema,
+		localizationsListSchema:          versionLocalizationsListSchema,
+		localizationsListOutputSchema:    versionLocalizationsListOutputSchema,
 		betaGroupsListSchema:             betaGroupsListSchema,
 		betaGroupsListOutputSchema:       betaGroupsListOutputSchema,
 		betaGroupsViewSchema:             betaGroupsViewSchema,
@@ -713,6 +736,18 @@ func (s *server) newMCPServer(*http.Request) *mcp.Server {
 		InputSchema:  s.versionsViewSchema.CloneSchemas(),
 		OutputSchema: s.versionsViewOutputSchema.CloneSchemas(),
 	}, s.viewVersion)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "asc_localizations_list",
+		Description: "List bounded metadata for one app-bound App Store version's localizations using an opaque cursor.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			IdempotentHint:  true,
+			DestructiveHint: &readOnly,
+			OpenWorldHint:   &openWorld,
+		},
+		InputSchema:  s.localizationsListSchema.CloneSchemas(),
+		OutputSchema: s.localizationsListOutputSchema.CloneSchemas(),
+	}, s.listVersionLocalizations)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "asc_testflight_groups_list",
 		Description: "List one app's TestFlight beta groups using an opaque cursor.",
@@ -941,6 +976,10 @@ func (s *server) executeVersions(ctx context.Context, operation operationDescrip
 	return executeProvider(s, ctx, operation, appID, s.versionsClientFactory, validate, call)
 }
 
+func (s *server) executeVersionLocalizations(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.VersionLocalizationsClient, AppScope) *safeError) *safeError {
+	return executeProvider(s, ctx, operation, appID, s.localizationsClientFactory, validate, call)
+}
+
 func (s *server) executeBetaGroups(ctx context.Context, operation operationDescriptor, appID string, validate func(Principal) *safeError, call func(context.Context, operations.BetaGroupsClient, AppScope) *safeError) *safeError {
 	return executeProvider(s, ctx, operation, appID, s.betaGroupsClientFactory, validate, call)
 }
@@ -1139,6 +1178,10 @@ func newBuildBetaDetailClient(keyID, issuerID string, privateKeyPEM []byte, time
 }
 
 func newVersionsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionsClient, error) {
+	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
+}
+
+func newVersionLocalizationsClient(keyID, issuerID string, privateKeyPEM []byte, timeout time.Duration) (operations.VersionLocalizationsClient, error) {
 	return newASCClient(keyID, issuerID, privateKeyPEM, timeout)
 }
 

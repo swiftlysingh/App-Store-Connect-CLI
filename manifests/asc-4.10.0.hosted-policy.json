@@ -29214,24 +29214,29 @@
       "executable_parent": false,
       "lifecycle": "stable",
       "replacement": null,
-      "classification_status": "needs_review",
+      "classification_status": "reviewed",
       "category": "render_api",
       "aliases": [],
       "alias_of": null,
-      "credential_type": null,
-      "required_permission": null,
-      "risk_labels": null,
-      "executor": null,
-      "file_artifact_behavior": null,
-      "dry_run_supported": null,
-      "confirmation_required": null,
-      "idempotency_behavior": null,
-      "timeout_limit": null,
-      "output_limit": null,
-      "redaction_policy": null,
+      "credential_type": "asc_api",
+      "required_permission": "asc:mcp:read",
+      "risk_labels": [
+        "R0",
+        "app_scoped",
+        "read_only"
+      ],
+      "executor": "render_api",
+      "file_artifact_behavior": "none",
+      "dry_run_supported": false,
+      "confirmation_required": false,
+      "idempotency_behavior": "safe_repeat",
+      "timeout_limit": "2m",
+      "output_limit": "200_items_and_8MiB_provider_response",
+      "redaction_policy": "safe_structured_projection_without_provider_links",
       "unavailable_reason": null,
       "evidence": [
-        "proposed family classification: family proposal: localizations"
+        "source: internal/cli/localizations/localizations.go LocalizationsListCommand",
+        "typed MCP: internal/operations/version_localizations.go ListVersionLocalizations and mcpserver/version_localizations.go asc_localizations_list"
       ]
     },
     {

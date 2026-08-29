@@ -36,7 +36,7 @@ func TestBuildCatalogLocksAllCommandsAndFlags(t *testing.T) {
 	if err := json.Unmarshal(data, &catalog); err != nil {
 		t.Fatalf("decode generated catalog: %v", err)
 	}
-	if len(catalog.Commands) != 1844 || catalog.Counts.Commands != 1844 || catalog.Counts.Flags != 8963 || catalog.Counts.ReviewedCommands != 65 || catalog.Counts.PendingCommands != 1779 || catalog.Counts.ReviewedFlags != 2751 || catalog.Counts.PendingFlags != 6212 {
+	if len(catalog.Commands) != 1844 || catalog.Counts.Commands != 1844 || catalog.Counts.Flags != 8963 || catalog.Counts.ReviewedCommands != 66 || catalog.Counts.PendingCommands != 1778 || catalog.Counts.ReviewedFlags != 2751 || catalog.Counts.PendingFlags != 6212 {
 		t.Fatalf("catalog counts = %+v commands=%d", catalog.Counts, len(catalog.Commands))
 	}
 	flags := 0
